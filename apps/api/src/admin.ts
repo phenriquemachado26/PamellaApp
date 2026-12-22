@@ -1,22 +1,112 @@
-import type {FastifyInstance,FastifyRequest} from 'fastify';import {z} from 'zod';import {Question,Rule,type Question as Q} from '@pamella/contracts';import {demoQuestions} from '@pamella/test-fixtures';import {randomUUID} from 'node:crypto';import {db} from './db.ts';import {auth,fail} from './auth.ts';import {asJson,publishPackage,sha} from './content.ts';import {parseImport,validateRows,makeXlsx,exportRow,type Preview} from './importer.ts';
-async function catalog(){const contests=await db.contest.findMany({include:{versions:{orderBy:{createdAt:'desc'},take:1}}});const rules=new Map(contests.flatMap(c=>c.versions.map(v=>[c.code,Rule.parse(v.rule)] as const)));const roots=await db.questionBank.findMany({include:{versions:{orderBy:{version:'desc'},take:1}}});const existing=new Map(roots.flatMap(r=>r.versions.map(v=>{const q=Question.parse(v.data);return [q.contestCode+'|'+q.externalId,q] as const})));return {contests,rules,existing};}
+import type {FastifyInstance,FastifyRequest} from 'fastify';import {z} from 'zod';import {Question,Rule,type Question as Q} from '@pamella/contracts';import {demoQuestions} from '@pamella/test-fixtures';import {randomUUID} from 'node:crypto';import {pool,withTransaction} from './db.ts';import {auth,fail} from './auth.ts';import {publishPackage,sha} from './content.ts';import {parseImport,validateRows,makeXlsx,exportRow,type Preview} from './importer.ts';import type {RowDataPacket,ResultSetHeader,PoolConnection} from 'mysql2/promise';
+interface ContestRow extends RowDataPacket{id:string;code:string;name:string;institution:string;board:string;status:string}
+interface ContestVersionRow extends RowDataPacket{id:string;contestId:string;version:string;rule:unknown;createdAt:Date}
+interface QuestionBankRow extends RowDataPacket{id:string;contestId:string;externalId:string}
+interface QuestionVersionRow extends RowDataPacket{id:string;questionId:string;version:number;subjectCode:string;status:string;data:unknown;createdBy:string;createdAt:Date}
+async function catalog(){
+ const [contestRows]=await pool.query<ContestRow[]>('SELECT * FROM Contest');
+ const [versionRows]=await pool.query<ContestVersionRow[]>(`SELECT t.* FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY contestId ORDER BY createdAt DESC) rn FROM ContestVersion) t WHERE t.rn=1`);
+ const latestVersionByContest=new Map<string,ContestVersionRow>(versionRows.map(v=>[v.contestId,v]));
+ const contests=contestRows.map(c=>{const v=latestVersionByContest.get(c.id);return {...c,versions:v?[v]:[]};});
+ const rules=new Map(contests.flatMap(c=>c.versions.map(v=>[c.code,Rule.parse(v.rule)] as const)));
+ const [rootRows]=await pool.query<QuestionBankRow[]>('SELECT * FROM QuestionBank');
+ const [qvRows]=await pool.query<QuestionVersionRow[]>(`SELECT t.* FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY questionId ORDER BY version DESC) rn FROM QuestionVersion) t WHERE t.rn=1`);
+ const latestVersionByQuestion=new Map<string,QuestionVersionRow>(qvRows.map(v=>[v.questionId,v]));
+ const roots=rootRows.map(r=>{const v=latestVersionByQuestion.get(r.id);return {...r,versions:v?[v]:[]};});
+ const existing=new Map(roots.flatMap(r=>r.versions.map(v=>{const q=Question.parse(v.data);return [q.contestCode+'|'+q.externalId,q] as const})));
+ return {contests,rules,existing};
+}
+async function upsertQuestionBank(cx:PoolConnection,contestId:string,externalId:string){
+ await cx.query('INSERT INTO QuestionBank (id,contestId,externalId) VALUES (?,?,?) ON DUPLICATE KEY UPDATE contestId=contestId',[randomUUID(),contestId,externalId]);
+ const [[root]]=await cx.query<RowDataPacket[]>('SELECT id FROM QuestionBank WHERE contestId=? AND externalId=?',[contestId,externalId]);
+ return root as {id:string};
+}
 export async function adminRoutes(app:FastifyInstance){
- app.get('/admin/dashboard',async req=>{await auth(req,true);const {rules,existing}=await catalog();return {users:await db.user.count({where:{status:'ACTIVE'}}),questions:[...existing.values()],rules:[...rules.values()],imports:await db.importBatch.findMany({select:{id:true,summary:true,status:true,createdAt:true},take:10,orderBy:{createdAt:'desc'}})};});
+ app.get('/admin/dashboard',async req=>{await auth(req,true);const {rules,existing}=await catalog();const [[userCountRow]]=await pool.query<RowDataPacket[]>('SELECT COUNT(*) as c FROM User WHERE status=?',['ACTIVE']);const [imports]=await pool.query<RowDataPacket[]>('SELECT id,summary,status,createdAt FROM ImportBatch ORDER BY createdAt DESC LIMIT 10');return {users:userCountRow.c,questions:[...existing.values()],rules:[...rules.values()],imports};});
  app.get('/admin/contests',async req=>{await auth(req,true);return (await catalog()).contests;});
- app.post('/admin/contests',async req=>{const s=await auth(req,true);const v=z.object({institution:z.string().min(1),board:z.string().min(1),rule:Rule}).parse(req.body);return db.$transaction(async tx=>{const c=await tx.contest.upsert({where:{code:v.rule.contestCode},create:{code:v.rule.contestCode,name:v.rule.name,institution:v.institution,board:v.board},update:{name:v.rule.name,institution:v.institution,board:v.board}});const version=await tx.contestVersion.create({data:{contestId:c.id,version:v.rule.version,rule:asJson(v.rule)}});await tx.auditLog.create({data:{actorId:s.userId,action:'CONTEST_VERSION',entityId:version.id,metadata:{contestCode:c.code}}});return version;});});
+ app.post('/admin/contests',async req=>{
+ const s=await auth(req,true);const v=z.object({institution:z.string().min(1),board:z.string().min(1),rule:Rule}).parse(req.body);
+ return withTransaction(async cx=>{
+ await cx.query('INSERT INTO Contest (id,code,name,institution,board) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),institution=VALUES(institution),board=VALUES(board)',[randomUUID(),v.rule.contestCode,v.rule.name,v.institution,v.board]);
+ const [[c]]=await cx.query<RowDataPacket[]>('SELECT id,code FROM Contest WHERE code=?',[v.rule.contestCode]);
+ const versionId=randomUUID();
+ await cx.query('INSERT INTO ContestVersion (id,contestId,version,rule) VALUES (?,?,?,?)',[versionId,c.id,v.rule.version,JSON.stringify(v.rule)]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'CONTEST_VERSION',versionId,JSON.stringify({contestCode:c.code})]);
+ const [[version]]=await cx.query<RowDataPacket[]>('SELECT * FROM ContestVersion WHERE id=?',[versionId]);
+ return version;
+ });
+ });
  app.get('/admin/questions',async req=>{await auth(req,true);const q=z.object({search:z.string().default(''),status:z.string().optional(),page:z.coerce.number().int().min(1).default(1)}).parse(req.query);const all=[...(await catalog()).existing.values()].filter(x=>(!q.status||x.status===q.status)&&(x.statement+' '+x.externalId+' '+x.topic).toLowerCase().includes(q.search.toLowerCase()));return {total:all.length,items:all.slice((q.page-1)*50,q.page*50)};});
- app.post('/admin/questions',async req=>{const s=await auth(req,true);const q=Question.parse({...req.body as object,status:'RASCUNHO'});const c=await db.contest.findUniqueOrThrow({where:{code:q.contestCode}});const rule=(await catalog()).rules.get(c.code);if(!rule?.subjects.some(x=>x.code===q.subjectCode))throw fail(400,'Matéria inválida.');return db.$transaction(async tx=>{const root=await tx.questionBank.upsert({where:{contestId_externalId:{contestId:c.id,externalId:q.externalId}},create:{contestId:c.id,externalId:q.externalId},update:{}});const last=await tx.questionVersion.findFirst({where:{questionId:root.id},orderBy:{version:'desc'}});const id=randomUUID();await tx.questionVersion.create({data:{id,questionId:root.id,version:(last?.version??0)+1,subjectCode:q.subjectCode,status:'RASCUNHO',data:asJson({...q,id:root.id,versionId:id,status:'RASCUNHO'}),createdBy:s.userId}});await tx.auditLog.create({data:{actorId:s.userId,action:'QUESTION_DRAFT',entityId:id,metadata:{externalId:q.externalId}}});return {id};});});
- async function transition(req:FastifyRequest,status:'REVISADA'|'PUBLICADA'|'ARQUIVADA'){const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);return db.$transaction(async tx=>{const v=await tx.questionVersion.findFirstOrThrow({where:{questionId:id},orderBy:{version:'desc'}});if(status==='REVISADA'&&v.status!=='RASCUNHO'||status==='PUBLICADA'&&v.status!=='REVISADA')throw fail(409,'Transição de status inválida.');const newId=randomUUID(),q=Question.parse({...v.data as object,versionId:newId,status});await tx.questionVersion.create({data:{id:newId,questionId:id,version:v.version+1,subjectCode:v.subjectCode,status,data:asJson(q),createdBy:s.userId}});await tx.auditLog.create({data:{actorId:s.userId,action:'QUESTION_'+status,entityId:newId,metadata:{questionId:id}}});return q;});}
+ app.post('/admin/questions',async req=>{
+ const s=await auth(req,true);const q=Question.parse({...req.body as object,status:'RASCUNHO'});
+ const [[c]]=await pool.query<RowDataPacket[]>('SELECT id,code FROM Contest WHERE code=?',[q.contestCode]);if(!c)throw Error('Concurso não encontrado.');
+ const rule=(await catalog()).rules.get(c.code);if(!rule?.subjects.some(x=>x.code===q.subjectCode))throw fail(400,'Matéria inválida.');
+ return withTransaction(async cx=>{
+ const root=await upsertQuestionBank(cx,c.id,q.externalId);
+ const [[last]]=await cx.query<RowDataPacket[]>('SELECT version FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[root.id]);
+ const id=randomUUID();
+ await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[id,root.id,(last?.version??0)+1,q.subjectCode,'RASCUNHO',JSON.stringify({...q,id:root.id,versionId:id,status:'RASCUNHO'}),s.userId]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_DRAFT',id,JSON.stringify({externalId:q.externalId})]);
+ return {id};
+ });
+ });
+ async function transition(req:FastifyRequest,status:'REVISADA'|'PUBLICADA'|'ARQUIVADA'){
+ const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);
+ return withTransaction(async cx=>{
+ const [[v]]=await cx.query<RowDataPacket[]>('SELECT * FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[id]);if(!v)throw Error('QuestionVersion não encontrada.');
+ if(status==='REVISADA'&&v.status!=='RASCUNHO'||status==='PUBLICADA'&&v.status!=='REVISADA')throw fail(409,'Transição de status inválida.');
+ const newId=randomUUID(),q=Question.parse({...v.data,versionId:newId,status});
+ await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[newId,id,v.version+1,v.subjectCode,status,JSON.stringify(q),s.userId]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_'+status,newId,JSON.stringify({questionId:id})]);
+ return q;
+ });
+ }
  app.post('/admin/questions/:id/review',req=>transition(req,'REVISADA'));
  app.post('/admin/questions/:id/publish',req=>transition(req,'PUBLICADA'));
  app.post('/admin/questions/:id/archive',req=>transition(req,'ARQUIVADA'));
  app.get('/admin/imports/template',async(req,reply)=>{await auth(req,true);const {rules}=await catalog();const b=await makeXlsx(demoQuestions.slice(0,1).map(exportRow),[...rules.values()]);return reply.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('Content-Disposition','attachment; filename="modelo-pamellaapp.xlsx"').send(b);});
  app.get('/admin/questions/export',async(req,reply)=>{await auth(req,true);const {existing,rules}=await catalog();return reply.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('Content-Disposition','attachment; filename="questoes-pamellaapp.xlsx"').send(await makeXlsx([...existing.values()].map(exportRow),[...rules.values()]));});
- app.post('/admin/imports',async req=>{const s=await auth(req,true),file=await req.file();if(!file)throw fail(400,'Arquivo obrigatório.');const bytes=await file.toBuffer();let rows;try{rows=await parseImport(file.filename,bytes);}catch(e){throw fail(400,(e as Error).message);}const {rules,existing}=await catalog();const preview=validateRows(rows,rules,existing);const summary=Object.fromEntries(['NEW','CHANGED','UNCHANGED','INVALID'].map(k=>[k,preview.filter(p=>p.status===k).length]));const batch=await db.importBatch.create({data:{userId:s.userId,fileHash:sha(bytes),status:summary.INVALID?'INVALID':'STAGED',staging:asJson({rows,preview}),summary}});return {id:batch.id,summary,preview};});
- app.get('/admin/imports/:id',async req=>{const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);return db.importBatch.findFirstOrThrow({where:{id,userId:s.userId}});});
- app.post('/admin/imports/:id/commit',async req=>{const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);z.object({confirm:z.literal(true)}).parse(req.body);const batch=await db.importBatch.findFirstOrThrow({where:{id,userId:s.userId}});if(batch.status!=='STAGED')throw fail(409,'Lote não está apto.');const {rules,existing}=await catalog();const rows=(batch.staging as unknown as {rows:Record<string,unknown>[]}).rows;const preview=validateRows(rows,rules,existing);if(preview.some(p=>p.status==='INVALID'))throw fail(409,'Dados alterados desde análise; reimporte.');return db.$transaction(async tx=>{if(!(await tx.importBatch.updateMany({where:{id,status:'STAGED'},data:{status:'COMMITTED'}})).count)throw fail(409,'Lote já processado.');for(const r of preview as Preview[]){if(r.status==='UNCHANGED'||!r.question)continue;const q=r.question;const c=await tx.contest.findUniqueOrThrow({where:{code:q.contestCode}});const root=await tx.questionBank.upsert({where:{contestId_externalId:{contestId:c.id,externalId:q.externalId}},create:{contestId:c.id,externalId:q.externalId},update:{}});const last=await tx.questionVersion.findFirst({where:{questionId:root.id},orderBy:{version:'desc'}});const id=randomUUID();await tx.questionVersion.create({data:{id,questionId:root.id,version:(last?.version??0)+1,subjectCode:q.subjectCode,status:'RASCUNHO',data:asJson({...q,id:root.id,versionId:id}),createdBy:s.userId}});}await tx.auditLog.create({data:{actorId:s.userId,action:'IMPORT_COMMIT',entityId:id,metadata:asJson(batch.summary)}});return {ok:true};},{timeout:120000,isolationLevel:'Serializable'});});
- app.post('/admin/packages/publish',async req=>{const s=await auth(req,true);const {contestId}=z.object({contestId:z.string()}).parse(req.body);return db.$transaction(tx=>publishPackage(tx,contestId,s.userId),{isolationLevel:'Serializable',timeout:60000});});
- app.get('/admin/audit',async req=>{await auth(req,true);return db.auditLog.findMany({orderBy:{createdAt:'desc'},take:100});});
- app.get('/admin/users',async req=>{await auth(req,true);return db.user.findMany({select:{id:true,name:true,email:true,status:true,role:true},take:100});});
- app.patch('/admin/users/:id',async req=>{const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);const {status}=z.object({status:z.enum(['ACTIVE','BLOCKED'])}).parse(req.body);if(id===s.userId)throw fail(400,'Não é possível bloquear a própria conta.');return db.$transaction(async tx=>{await tx.user.update({where:{id},data:{status}});if(status==='BLOCKED')await tx.session.updateMany({where:{userId:id},data:{revokedAt:new Date()}});await tx.auditLog.create({data:{actorId:s.userId,action:'USER_STATUS',entityId:id,metadata:{status}}});return {ok:true};});});
+ app.post('/admin/imports',async req=>{
+ const s=await auth(req,true),file=await req.file();if(!file)throw fail(400,'Arquivo obrigatório.');
+ const bytes=await file.toBuffer();let rows;try{rows=await parseImport(file.filename,bytes);}catch(e){throw fail(400,(e as Error).message);}
+ const {rules,existing}=await catalog();const preview=validateRows(rows,rules,existing);
+ const summary=Object.fromEntries(['NEW','CHANGED','UNCHANGED','INVALID'].map(k=>[k,preview.filter(p=>p.status===k).length]));
+ const id=randomUUID();
+ await pool.query('INSERT INTO ImportBatch (id,userId,fileHash,status,staging,summary) VALUES (?,?,?,?,?,?)',[id,s.userId,sha(bytes),summary.INVALID?'INVALID':'STAGED',JSON.stringify({rows,preview}),JSON.stringify(summary)]);
+ return {id,summary,preview};
+ });
+ app.get('/admin/imports/:id',async req=>{const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);const [[batch]]=await pool.query<RowDataPacket[]>('SELECT * FROM ImportBatch WHERE id=? AND userId=?',[id,s.userId]);if(!batch)throw Error('ImportBatch não encontrado.');return batch;});
+ app.post('/admin/imports/:id/commit',async req=>{
+ const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);z.object({confirm:z.literal(true)}).parse(req.body);
+ const [[batch]]=await pool.query<RowDataPacket[]>('SELECT * FROM ImportBatch WHERE id=? AND userId=?',[id,s.userId]);if(!batch)throw Error('ImportBatch não encontrado.');
+ if(batch.status!=='STAGED')throw fail(409,'Lote não está apto.');
+ const {rules,existing}=await catalog();const {rows}=batch.staging as {rows:Record<string,unknown>[];preview:unknown};
+ const preview=validateRows(rows,rules,existing);if(preview.some(p=>p.status==='INVALID'))throw fail(409,'Dados alterados desde análise; reimporte.');
+ return withTransaction(async cx=>{
+ const [updateResult]=await cx.query<ResultSetHeader>('UPDATE ImportBatch SET status=? WHERE id=? AND status=?',['COMMITTED',id,'STAGED']);if(!updateResult.affectedRows)throw fail(409,'Lote já processado.');
+ for(const r of preview as Preview[]){
+ if(r.status==='UNCHANGED'||!r.question)continue;const q=r.question;
+ const [[c]]=await cx.query<RowDataPacket[]>('SELECT id FROM Contest WHERE code=?',[q.contestCode]);if(!c)throw Error('Concurso não encontrado.');
+ const root=await upsertQuestionBank(cx,c.id,q.externalId);
+ const [[last]]=await cx.query<RowDataPacket[]>('SELECT version FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[root.id]);
+ const qid=randomUUID();
+ await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[qid,root.id,(last?.version??0)+1,q.subjectCode,'RASCUNHO',JSON.stringify({...q,id:root.id,versionId:qid}),s.userId]);
+ }
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'IMPORT_COMMIT',id,JSON.stringify(batch.summary)]);
+ return {ok:true};
+ },'SERIALIZABLE');
+ });
+ app.post('/admin/packages/publish',async req=>{const s=await auth(req,true);const {contestId}=z.object({contestId:z.string()}).parse(req.body);return withTransaction(cx=>publishPackage(cx,contestId,s.userId),'SERIALIZABLE');});
+ app.get('/admin/audit',async req=>{await auth(req,true);const [rows]=await pool.query<RowDataPacket[]>('SELECT * FROM AuditLog ORDER BY createdAt DESC LIMIT 100');return rows;});
+ app.get('/admin/users',async req=>{await auth(req,true);const [rows]=await pool.query<RowDataPacket[]>('SELECT id,name,email,status,role FROM User LIMIT 100');return rows;});
+ app.patch('/admin/users/:id',async req=>{
+ const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);const {status}=z.object({status:z.enum(['ACTIVE','BLOCKED'])}).parse(req.body);
+ if(id===s.userId)throw fail(400,'Não é possível bloquear a própria conta.');
+ return withTransaction(async cx=>{
+ await cx.query('UPDATE User SET status=? WHERE id=?',[status,id]);
+ if(status==='BLOCKED')await cx.query('UPDATE Session SET revokedAt=NOW(3) WHERE userId=?',[id]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'USER_STATUS',id,JSON.stringify({status})]);
+ return {ok:true};
+ });
+ });
 }

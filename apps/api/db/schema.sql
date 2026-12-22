@@ -1,4 +1,7 @@
--- CreateTable
+-- Schema MySQL do PamellaApp (apps/api). Aplicar uma única vez, em banco vazio,
+-- com `npm run db:migrate -w @pamella/api`. Não é idempotente (sem ferramenta de
+-- migração versionada, mesmo padrão usado nos projetos irmãos na Hostinger).
+
 CREATE TABLE `User` (
     `id` VARCHAR(36) NOT NULL,
     `googleSub` VARCHAR(191) NOT NULL,
@@ -14,7 +17,6 @@ CREATE TABLE `User` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `Session` (
     `id` VARCHAR(36) NOT NULL,
     `userId` VARCHAR(36) NOT NULL,
@@ -32,7 +34,6 @@ CREATE TABLE `Session` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `MobileGrant` (
     `id` CHAR(64) NOT NULL,
     `userId` VARCHAR(36) NOT NULL,
@@ -42,7 +43,6 @@ CREATE TABLE `MobileGrant` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `Contest` (
     `id` VARCHAR(36) NOT NULL,
     `code` VARCHAR(64) NOT NULL,
@@ -55,7 +55,6 @@ CREATE TABLE `Contest` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `ContestVersion` (
     `id` VARCHAR(36) NOT NULL,
     `contestId` VARCHAR(36) NOT NULL,
@@ -67,7 +66,6 @@ CREATE TABLE `ContestVersion` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `QuestionBank` (
     `id` VARCHAR(36) NOT NULL,
     `contestId` VARCHAR(36) NOT NULL,
@@ -77,7 +75,6 @@ CREATE TABLE `QuestionBank` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `QuestionVersion` (
     `id` VARCHAR(36) NOT NULL,
     `questionId` VARCHAR(36) NOT NULL,
@@ -93,7 +90,6 @@ CREATE TABLE `QuestionVersion` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `ContentPackage` (
     `id` VARCHAR(36) NOT NULL,
     `contestVersionId` VARCHAR(36) NOT NULL,
@@ -106,7 +102,6 @@ CREATE TABLE `ContentPackage` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `AttemptRecord` (
     `id` VARCHAR(36) NOT NULL,
     `userId` VARCHAR(36) NOT NULL,
@@ -121,7 +116,6 @@ CREATE TABLE `AttemptRecord` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `SyncEvent` (
     `userId` VARCHAR(36) NOT NULL,
     `eventId` VARCHAR(36) NOT NULL,
@@ -131,7 +125,6 @@ CREATE TABLE `SyncEvent` (
     PRIMARY KEY (`userId`, `eventId`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `Favorite` (
     `userId` VARCHAR(36) NOT NULL,
     `questionId` VARCHAR(128) NOT NULL,
@@ -142,7 +135,6 @@ CREATE TABLE `Favorite` (
     PRIMARY KEY (`userId`, `questionId`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `Report` (
     `id` VARCHAR(36) NOT NULL,
     `userId` VARCHAR(36) NOT NULL,
@@ -154,7 +146,6 @@ CREATE TABLE `Report` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `ImportBatch` (
     `id` VARCHAR(36) NOT NULL,
     `userId` VARCHAR(36) NOT NULL,
@@ -167,7 +158,6 @@ CREATE TABLE `ImportBatch` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- CreateTable
 CREATE TABLE `AuditLog` (
     `id` VARCHAR(36) NOT NULL,
     `actorId` VARCHAR(36) NOT NULL,
@@ -180,36 +170,14 @@ CREATE TABLE `AuditLog` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
--- AddForeignKey
 ALTER TABLE `Session` ADD CONSTRAINT `Session_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `ContestVersion` ADD CONSTRAINT `ContestVersion_contestId_fkey` FOREIGN KEY (`contestId`) REFERENCES `Contest`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `QuestionBank` ADD CONSTRAINT `QuestionBank_contestId_fkey` FOREIGN KEY (`contestId`) REFERENCES `Contest`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `QuestionVersion` ADD CONSTRAINT `QuestionVersion_questionId_fkey` FOREIGN KEY (`questionId`) REFERENCES `QuestionBank`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `ContentPackage` ADD CONSTRAINT `ContentPackage_contestVersionId_fkey` FOREIGN KEY (`contestVersionId`) REFERENCES `ContestVersion`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `AttemptRecord` ADD CONSTRAINT `AttemptRecord_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `AttemptRecord` ADD CONSTRAINT `AttemptRecord_packageId_fkey` FOREIGN KEY (`packageId`) REFERENCES `ContentPackage`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `SyncEvent` ADD CONSTRAINT `SyncEvent_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `Favorite` ADD CONSTRAINT `Favorite_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `Report` ADD CONSTRAINT `Report_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
 ALTER TABLE `ImportBatch` ADD CONSTRAINT `ImportBatch_userId_fkey` FOREIGN KEY (`userId`) REFERENCES `User`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
-

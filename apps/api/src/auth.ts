@@ -1,8 +1,9 @@
 import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
 import {OAuth2Client} from 'google-auth-library';
-import {createHash,randomBytes,createHmac,timingSafeEqual} from 'node:crypto';
+import {createHash,randomBytes,randomUUID,createHmac,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
-import {db} from './db.ts';
+import type {RowDataPacket,ResultSetHeader} from 'mysql2/promise';
+import {pool,withTransaction} from './db.ts';
 import {sha} from './content.ts';
 const token=()=>randomBytes(32).toString('base64url');
 const challenge=(s:string)=>createHash('sha256').update(s).digest('base64url');
@@ -12,15 +13,35 @@ const cookieOptions=()=>({httpOnly:true,secure:process.env.NODE_ENV==='productio
 export const fail=(status:number,message:string)=>Object.assign(new Error(message),{statusCode:status});
 export const profile=(u:{id:string;name:string;email:string;role:string;avatar:string|null})=>({id:u.id,name:u.name,email:u.email,role:u.role,avatar:u.avatar});
 function oauth(){if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET)throw fail(503,'Login Google ainda não configurado.');return new OAuth2Client(process.env.GOOGLE_CLIENT_ID,process.env.GOOGLE_CLIENT_SECRET,publicApi()+'/auth/google/callback');}
+type SessionRow={id:string;userId:string;accessHash:string;refreshHash:string;accessExpiresAt:Date;expiresAt:Date;revokedAt:Date|null;mfaAt:Date|null;platform:string;user:{id:string;googleSub:string;email:string;name:string;avatar:string|null;role:string;status:string}};
+interface UserRow extends RowDataPacket{id:string;googleSub:string;email:string;name:string;avatar:string|null;role:string;status:string;consentAt:Date;createdAt:Date}
+async function loadSession(column:'accessHash'|'refreshHash',value:string):Promise<SessionRow|null>{
+ const [rows]=await pool.query<RowDataPacket[]>(
+  `SELECT s.id,s.userId,s.accessHash,s.refreshHash,s.accessExpiresAt,s.expiresAt,s.revokedAt,s.mfaAt,s.platform,
+          u.id as u_id,u.googleSub as u_googleSub,u.email as u_email,u.name as u_name,u.avatar as u_avatar,u.role as u_role,u.status as u_status
+   FROM Session s JOIN User u ON u.id=s.userId WHERE s.${column}=? LIMIT 1`,[value]);
+ const r=rows[0];if(!r)return null;
+ return {id:r.id,userId:r.userId,accessHash:r.accessHash,refreshHash:r.refreshHash,accessExpiresAt:r.accessExpiresAt,expiresAt:r.expiresAt,revokedAt:r.revokedAt,mfaAt:r.mfaAt,platform:r.platform,user:{id:r.u_id,googleSub:r.u_googleSub,email:r.u_email,name:r.u_name,avatar:r.u_avatar,role:r.u_role,status:r.u_status}};
+}
 export async function auth(req:FastifyRequest,admin=false){
  const access=req.headers.authorization?.startsWith('Bearer ')?req.headers.authorization.slice(7):req.cookies.pa_access;
  if(!access)throw fail(401,'Entre na sua conta.');
- const session=await db.session.findUnique({where:{accessHash:sha(access)},include:{user:true}});
+ const session=await loadSession('accessHash',sha(access));
  if(!session||session.revokedAt||session.accessExpiresAt<new Date()||session.expiresAt<new Date()||session.user.status!=='ACTIVE')throw fail(401,'Sessão expirada.');
  if(admin&&(session.user.role!=='ADMIN'||!session.mfaAt||Date.now()-session.mfaAt.getTime()>12*3600000))throw fail(403,'Administração exige autorização e MFA.');
  return session;
 }
-async function issue(userId:string,platform:string){const access=token(),refresh=token();const session=await db.session.create({data:{userId,accessHash:sha(access),refreshHash:sha(refresh),accessExpiresAt:new Date(Date.now()+15*60000),expiresAt:new Date(Date.now()+30*86400000),platform}});return {access,refresh,session};}
+async function issue(userId:string,platform:string){
+ const access=token(),refresh=token(),id=randomUUID();
+ await pool.query('INSERT INTO Session (id,userId,accessHash,refreshHash,accessExpiresAt,expiresAt,platform) VALUES (?,?,?,?,?,?,?)',
+  [id,userId,sha(access),sha(refresh),new Date(Date.now()+15*60000),new Date(Date.now()+30*86400000),platform]);
+ return {access,refresh,session:{id}};
+}
+async function upsertUser(googleSub:string,email:string,name:string,avatar:string|null){
+ await pool.query('INSERT INTO User (id,googleSub,email,name,avatar) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE email=VALUES(email),name=VALUES(name),avatar=VALUES(avatar)',[randomUUID(),googleSub,email,name,avatar]);
+ const [rows]=await pool.query<UserRow[]>('SELECT * FROM User WHERE googleSub=?',[googleSub]);
+ return rows[0];
+}
 function cookies(reply:FastifyReply,access:string,refresh:string){reply.setCookie('pa_access',access,{...cookieOptions(),maxAge:900});reply.setCookie('pa_refresh',refresh,{...cookieOptions(),maxAge:30*86400});}
 function clear(reply:FastifyReply){reply.clearCookie('pa_access',cookieOptions());reply.clearCookie('pa_refresh',cookieOptions());}
 function decodeBase32(s:string){const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let buffer=0,bits=0;const out:number[]=[];for(const c of s.toUpperCase().replace(/=|\s/g,'')){const v=alphabet.indexOf(c);if(v<0)throw Error('TOTP inválido');buffer=(buffer<<5)|v;bits+=5;if(bits>=8){bits-=8;out.push((buffer>>bits)&255);}}return Buffer.from(out);}
@@ -41,21 +62,31 @@ export async function authRoutes(app:FastifyInstance){
  const client=oauth();const {tokens}=await client.getToken({code:q.code,codeVerifier:flow.verifier});if(!tokens.id_token)throw fail(401,'Identidade indisponível.');
  const ticket=await client.verifyIdToken({idToken:tokens.id_token,audience:process.env.GOOGLE_CLIENT_ID});const p=ticket.getPayload();
  if(!p||p.nonce!==flow.nonce||!p.sub||!p.email||!p.email_verified)throw fail(401,'Identidade não validada.');
- const user=await db.user.upsert({where:{googleSub:p.sub},create:{googleSub:p.sub,email:p.email,name:p.name??p.email.split('@')[0],avatar:p.picture},update:{email:p.email,name:p.name??p.email.split('@')[0],avatar:p.picture}});
+ const user=await upsertUser(p.sub,p.email,p.name??p.email.split('@')[0],p.picture??null);
  if(user.status!=='ACTIVE')throw fail(403,'Conta bloqueada.');
- if(flow.platform==='mobile'){const grant=token();await db.mobileGrant.create({data:{id:sha(grant),userId:user.id,challenge:flow.mobileChallenge!,expiresAt:new Date(Date.now()+120000)}});return reply.redirect((process.env.MOBILE_REDIRECT??'pamellaapp://auth')+'?code='+encodeURIComponent(grant));}
+ if(flow.platform==='mobile'){const grant=token();await pool.query('INSERT INTO MobileGrant (id,userId,challenge,expiresAt) VALUES (?,?,?,?)',[sha(grant),user.id,flow.mobileChallenge!,new Date(Date.now()+120000)]);return reply.redirect((process.env.MOBILE_REDIRECT??'pamellaapp://auth')+'?code='+encodeURIComponent(grant));}
  const {access,refresh}=await issue(user.id,'web');cookies(reply,access,refresh);return reply.redirect(webOrigin());
  });
- app.post('/auth/google',async(req,reply)=>{const {code,verifier}=z.object({code:z.string().min(30),verifier:z.string().min(43).max(128)}).parse(req.body);const grant=await db.mobileGrant.findUnique({where:{id:sha(code)}});if(!grant||grant.expiresAt<new Date()||challenge(verifier)!==grant.challenge)throw fail(401,'Código inválido ou expirado.');const deleted=await db.mobileGrant.deleteMany({where:{id:grant.id}});if(!deleted.count)throw fail(401,'Código utilizado.');const user=await db.user.findUniqueOrThrow({where:{id:grant.userId}});if(user.status!=='ACTIVE')throw fail(403,'Conta bloqueada.');const {access,refresh}=await issue(user.id,'mobile');return {profile:profile(user),access,refresh};});
+ app.post('/auth/google',async(req,reply)=>{
+ const {code,verifier}=z.object({code:z.string().min(30),verifier:z.string().min(43).max(128)}).parse(req.body);
+ const [grantRows]=await pool.query<RowDataPacket[]>('SELECT * FROM MobileGrant WHERE id=?',[sha(code)]);
+ const grant=grantRows[0];if(!grant||grant.expiresAt<new Date()||challenge(verifier)!==grant.challenge)throw fail(401,'Código inválido ou expirado.');
+ const [del]=await pool.query<ResultSetHeader>('DELETE FROM MobileGrant WHERE id=?',[grant.id]);if(!del.affectedRows)throw fail(401,'Código utilizado.');
+ const [userRows]=await pool.query<UserRow[]>('SELECT * FROM User WHERE id=?',[grant.userId]);const user=userRows[0];if(!user)throw Error('Usuário não encontrado.');
+ if(user.status!=='ACTIVE')throw fail(403,'Conta bloqueada.');
+ const {access,refresh}=await issue(user.id,'mobile');return {profile:profile(user),access,refresh};
+ });
  app.post('/auth/refresh',async(req,reply)=>{
  const body=z.object({refresh:z.string().optional()}).default({}).parse(req.body??{});const old=body.refresh??req.cookies.pa_refresh;if(!old)throw fail(401,'Sessão expirada.');
- const s=await db.session.findUnique({where:{refreshHash:sha(old)},include:{user:true}});if(!s||s.revokedAt||s.expiresAt<new Date()||s.user.status!=='ACTIVE'||(body.refresh?s.platform!=='mobile':s.platform!=='web'))throw fail(401,'Sessão expirada.');
- const access=token(),refresh=token();const count=await db.session.updateMany({where:{id:s.id,refreshHash:sha(old),revokedAt:null},data:{accessHash:sha(access),refreshHash:sha(refresh),accessExpiresAt:new Date(Date.now()+900000),expiresAt:new Date(Date.now()+30*86400000)}});if(!count.count)throw fail(401,'Sessão já renovada.');
+ const s=await loadSession('refreshHash',sha(old));if(!s||s.revokedAt||s.expiresAt<new Date()||s.user.status!=='ACTIVE'||(body.refresh?s.platform!=='mobile':s.platform!=='web'))throw fail(401,'Sessão expirada.');
+ const access=token(),refresh=token();
+ const [result]=await pool.query<ResultSetHeader>('UPDATE Session SET accessHash=?,refreshHash=?,accessExpiresAt=?,expiresAt=? WHERE id=? AND refreshHash=? AND revokedAt IS NULL',[sha(access),sha(refresh),new Date(Date.now()+900000),new Date(Date.now()+30*86400000),s.id,sha(old)]);
+ if(!result.affectedRows)throw fail(401,'Sessão já renovada.');
  if(s.platform==='web'){cookies(reply,access,refresh);return {profile:profile(s.user)};}return {profile:profile(s.user),access,refresh};
  });
- app.post('/auth/logout',async(req,reply)=>{const body=z.object({refresh:z.string().optional()}).default({}).parse(req.body??{});const r=body.refresh??req.cookies.pa_refresh;if(r)await db.session.updateMany({where:{refreshHash:sha(r)},data:{revokedAt:new Date()}});else{try{const s=await auth(req);await db.session.update({where:{id:s.id},data:{revokedAt:new Date()}});}catch{}}clear(reply);return {ok:true};});
+ app.post('/auth/logout',async(req,reply)=>{const body=z.object({refresh:z.string().optional()}).default({}).parse(req.body??{});const r=body.refresh??req.cookies.pa_refresh;if(r)await pool.query('UPDATE Session SET revokedAt=NOW(3) WHERE refreshHash=?',[sha(r)]);else{try{const s=await auth(req);await pool.query('UPDATE Session SET revokedAt=NOW(3) WHERE id=?',[s.id]);}catch{}}clear(reply);return {ok:true};});
  app.get('/me',async req=>profile((await auth(req)).user));
- app.post('/auth/mfa',async req=>{const s=await auth(req);const {code}=z.object({code:z.string()}).parse(req.body);const secrets:Record<string,string>=JSON.parse(process.env.ADMIN_TOTP_SECRETS??'{}');if(s.user.role!=='ADMIN'||!secrets[s.user.id]||!verifyTotp(secrets[s.user.id],code))throw fail(403,'Código MFA inválido ou não configurado.');await db.session.update({where:{id:s.id},data:{mfaAt:new Date()}});return {ok:true};});
- app.get('/me/export',async req=>{const s=await auth(req);return {profile:profile(s.user),attempts:await db.attemptRecord.findMany({where:{userId:s.userId}}),favorites:await db.favorite.findMany({where:{userId:s.userId}}),reports:await db.report.findMany({where:{userId:s.userId}})};});
- app.delete('/me',async(req,reply)=>{const s=await auth(req);await db.$transaction([db.mobileGrant.deleteMany({where:{userId:s.userId}}),db.user.delete({where:{id:s.userId}})]);clear(reply);return {ok:true};});
+ app.post('/auth/mfa',async req=>{const s=await auth(req);const {code}=z.object({code:z.string()}).parse(req.body);const secrets:Record<string,string>=JSON.parse(process.env.ADMIN_TOTP_SECRETS??'{}');if(s.user.role!=='ADMIN'||!secrets[s.user.id]||!verifyTotp(secrets[s.user.id],code))throw fail(403,'Código MFA inválido ou não configurado.');await pool.query('UPDATE Session SET mfaAt=NOW(3) WHERE id=?',[s.id]);return {ok:true};});
+ app.get('/me/export',async req=>{const s=await auth(req);const [attempts]=await pool.query<RowDataPacket[]>('SELECT * FROM AttemptRecord WHERE userId=?',[s.userId]);const [favorites]=await pool.query<RowDataPacket[]>('SELECT * FROM Favorite WHERE userId=?',[s.userId]);const [reports]=await pool.query<RowDataPacket[]>('SELECT * FROM Report WHERE userId=?',[s.userId]);return {profile:profile(s.user),attempts,favorites:favorites.map(f=>({...f,active:!!f.active})),reports};});
+ app.delete('/me',async(req,reply)=>{const s=await auth(req);await withTransaction(async cx=>{await cx.query('DELETE FROM MobileGrant WHERE userId=?',[s.userId]);await cx.query('DELETE FROM User WHERE id=?',[s.userId]);});clear(reply);return {ok:true};});
 }

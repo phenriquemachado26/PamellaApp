@@ -8,7 +8,7 @@ Versão inicial de desenvolvimento (0.1.0). O escopo funcional e técnico de ref
 
 - `apps/web`: Next.js, interface responsiva em pt-BR, PWA, IndexedDB, painel administrativo.
 - `apps/mobile`: Expo Router / React Native, Android e iOS, SQLite, SecureStore e integração com biometria.
-- `apps/api`: Fastify, Google OAuth, sessões rotativas, MySQL e Prisma, administração, importação e sincronização.
+- `apps/api`: Fastify, Google OAuth, sessões rotativas, MySQL via `mysql2`, administração, importação e sincronização.
 - `packages/domain`: sorteio, tentativas, pontuação, resultados e eventos.
 - `packages/contracts`: validações Zod e tipos.
 - `packages/design`: tokens de identidade visual.
@@ -23,7 +23,6 @@ cd 'C:\Users\phmachado\Desktop\Paulo Henrique\Particular\Projetos_Definitivos'
 git clone https://github.com/phenriquemachado26/PamellaApp.git
 cd PamellaApp
 npm ci
-npm run db:generate
 ```
 
 Se a pasta já for um clone deste repositório e não houver alterações locais, execute `git pull --ff-only origin main` dentro dela em vez de clonar novamente.
@@ -40,7 +39,7 @@ Acesse http://localhost:3000 e selecione **Explorar demonstração local**. A de
 ## Configurar banco e API
 
 1. Copie `.env.example` para `.env`. Defina senhas fortes e distintas. Se usar Docker local, rode `docker compose up -d`.
-2. Copie `apps/api/.env.example` para `apps/api/.env`. Ajuste `DATABASE_URL` com o banco, usuário, senha e host corretos. Gere `COOKIE_SECRET` com `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
+2. Copie `apps/api/.env.example` para `apps/api/.env`. Ajuste `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_DATABASE`, `MYSQL_USER` e `MYSQL_PASSWORD` com o banco, usuário, senha e host corretos. Gere `COOKIE_SECRET` com `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
 3. Para login Google, configure um cliente OAuth **Aplicativo Web** no Google Cloud, tela de consentimento e URI de redirecionamento `http://localhost:3000/api/v1/auth/google/callback`; em homologação/produção use as URLs HTTPS correspondentes. Preencha `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `WEB_ORIGIN` e `PUBLIC_API_URL`.
 4. Execute `npm run db:migrate`. Para popular a demonstração, defina `ENABLE_DEMO_SEED=true` no .env da API e execute `npm run db:seed`. Em produção essa opção é proibida.
 5. Em dois terminais, execute `npm run dev:api` e `npm run dev:web`. A web faz proxy de `/api/v1` para o Fastify. A API local responde em `http://localhost:4000/health`; documentação Swagger de desenvolvimento em `http://localhost:4000/docs`.
@@ -65,7 +64,6 @@ No painel, baixe modelo XLSX, importe XLSX/CSV UTF-8 separado por ponto e vírgu
 ## Testes e build
 
 ```powershell
-npm run db:generate
 npm run typecheck
 npm test
 npm run build
@@ -73,7 +71,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Para o teste MySQL: configure uma base de **teste**, aplique as migrations, faça seed e execute `npm run test:integration` com `DATABASE_URL` definido no ambiente. A CI provisiona esse banco e executa a suite.
+Para o teste MySQL: configure uma base de **teste**, aplique `npm run db:migrate -w @pamella/api`, faça seed e execute `npm run test:integration` com `MYSQL_HOST`/`MYSQL_PORT`/`MYSQL_DATABASE`/`MYSQL_USER`/`MYSQL_PASSWORD` definidos no ambiente. A CI provisiona esse banco e executa a suite.
 
 ## Situação da entrega
 
