@@ -12,6 +12,7 @@ async function main(){
  });
  try{
   await connection.query(sql);
+  await connection.query(readFileSync(new URL('../db/passkeys.sql',import.meta.url),'utf8'));
   console.log('Schema aplicado em '+process.env.MYSQL_DATABASE+'.');
  }finally{
   await connection.end();
