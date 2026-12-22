@@ -1,0 +1,153 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "mysql"
+  url = env("DATABASE_URL")
+}
+model User {
+  id String @id @default(uuid()) @db.VarChar(36)
+  googleSub String @unique @db.VarChar(191)
+  email String @db.VarChar(320)
+  name String @db.VarChar(191)
+  avatar String? @db.Text
+  role String @default("STUDENT") @db.VarChar(20)
+  status String @default("ACTIVE") @db.VarChar(20)
+  consentAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  sessions Session[]
+  attempts AttemptRecord[]
+  events SyncEvent[]
+  favorites Favorite[]
+  reports Report[]
+  imports ImportBatch[]
+}
+model Session {
+  id String @id @default(uuid()) @db.VarChar(36)
+  userId String @db.VarChar(36)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  accessHash String @unique @db.Char(64)
+  refreshHash String @unique @db.Char(64)
+  accessExpiresAt DateTime
+  expiresAt DateTime
+  revokedAt DateTime?
+  mfaAt DateTime?
+  platform String @db.VarChar(16)
+  @@index([userId,expiresAt])
+}
+model MobileGrant {
+  id String @id @db.Char(64)
+  userId String @db.VarChar(36)
+  challenge String @db.VarChar(128)
+  expiresAt DateTime
+}
+model Contest {
+  id String @id @default(uuid()) @db.VarChar(36)
+  code String @unique @db.VarChar(64)
+  name String @db.VarChar(191)
+  institution String @db.VarChar(191)
+  board String @db.VarChar(191)
+  status String @default("ACTIVE") @db.VarChar(16)
+  versions ContestVersion[]
+  questions QuestionBank[]
+}
+model ContestVersion {
+  id String @id @default(uuid()) @db.VarChar(36)
+  contestId String @db.VarChar(36)
+  contest Contest @relation(fields:[contestId],references:[id])
+  version String @db.VarChar(100)
+  rule Json
+  createdAt DateTime @default(now())
+  packages ContentPackage[]
+  @@unique([contestId,version])
+}
+model QuestionBank {
+  id String @id @default(uuid()) @db.VarChar(36)
+  contestId String @db.VarChar(36)
+  contest Contest @relation(fields:[contestId],references:[id])
+  externalId String @db.VarChar(128)
+  versions QuestionVersion[]
+  @@unique([contestId,externalId])
+}
+model QuestionVersion {
+  id String @id @default(uuid()) @db.VarChar(36)
+  questionId String @db.VarChar(36)
+  question QuestionBank @relation(fields:[questionId],references:[id])
+  version Int
+  subjectCode String @db.VarChar(64)
+  status String @db.VarChar(20)
+  data Json
+  createdBy String @db.VarChar(36)
+  createdAt DateTime @default(now())
+  @@unique([questionId,version])
+  @@index([subjectCode,status])
+}
+model ContentPackage {
+  id String @id @db.VarChar(36)
+  contestVersionId String @db.VarChar(36)
+  contestVersion ContestVersion @relation(fields:[contestVersionId],references:[id])
+  version Int
+  checksum String @db.Char(64)
+  content String @db.LongText
+  createdAt DateTime @default(now())
+  attempts AttemptRecord[]
+  @@unique([contestVersionId,version])
+}
+model AttemptRecord {
+  id String @id @db.VarChar(36)
+  userId String @db.VarChar(36)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  packageId String @db.VarChar(36)
+  package ContentPackage @relation(fields:[packageId],references:[id])
+  deviceId String @db.VarChar(128)
+  snapshot Json
+  score Json?
+  finishedAt DateTime?
+  updatedAt DateTime @updatedAt
+  @@index([userId,updatedAt])
+}
+model SyncEvent {
+  userId String @db.VarChar(36)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  eventId String @db.VarChar(36)
+  payloadHash String @db.Char(64)
+  createdAt DateTime @default(now())
+  @@id([userId,eventId])
+}
+model Favorite {
+  userId String @db.VarChar(36)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  questionId String @db.VarChar(128)
+  version Int @default(1)
+  active Boolean
+  updatedAt DateTime @updatedAt
+  @@id([userId,questionId])
+}
+model Report {
+  id String @id @default(uuid()) @db.VarChar(36)
+  userId String @db.VarChar(36)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  questionVersionId String @db.VarChar(128)
+  message String @db.Text
+  status String @default("OPEN") @db.VarChar(16)
+  createdAt DateTime @default(now())
+}
+model ImportBatch {
+  id String @id @default(uuid()) @db.VarChar(36)
+  userId String @db.VarChar(36)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  fileHash String @db.Char(64)
+  status String @db.VarChar(16)
+  staging Json
+  summary Json
+  createdAt DateTime @default(now())
+}
+model AuditLog {
+  id String @id @default(uuid()) @db.VarChar(36)
+  actorId String @db.VarChar(36)
+  action String @db.VarChar(64)
+  entityId String @db.VarChar(128)
+  metadata Json
+  createdAt DateTime @default(now())
+  @@index([createdAt])
+}

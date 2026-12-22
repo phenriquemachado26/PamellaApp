@@ -1,0 +1,16 @@
+import type { Content, Question, Rule } from '@pamella/contracts';
+export const cfsRule:Rule={contestCode:'CFS2027',name:'PMESP · CFS/2027',version:'DEC-22/24/26',source:'Bol G PM 228 de 07/12/2026 · VIII, IX, X e XIII · Anexo A (referência da especificação)',durationSeconds:12600,eliminateBelowMinimum:true,subjects:[{code:'LP',name:'Língua Portuguesa',count:20,weight:3,minCents:500,pointsCents:50},{code:'MAT',name:'Matemática',count:20,weight:2,minCents:500,pointsCents:50},{code:'CP',name:'Conhecimentos Profissionais',count:20,weight:5,minCents:500,pointsCents:50}]};
+const data:[string,string,string,[string,string,string,string],Question['correct'],string,string][]=[
+ ['LP','Sinônimos','Qual palavra é sinônimo de “prudente”?',['Cauteloso','Impulsivo','Descuidado','Imprudente'],'A','Prudente é quem age com cautela e ponderação.','1.2'],
+ ['LP','Concordância verbal','Qual frase apresenta concordância verbal adequada?',['Os alunos estudou ontem.','As candidatas chegou cedo.','Os estudantes revisaram o conteúdo.','Nós estuda diariamente.'],'C','O sujeito plural “os estudantes” concorda com o verbo no plural “revisaram”.','1.6'],
+ ['LP','Crase','Complete: “A estudante foi ___ biblioteca.”',['a','à','há','á'],'B','A preposição a exigida pelo verbo ir se une ao artigo feminino a de biblioteca.','1.11'],
+ ['MAT','Porcentagem','Uma estudante acertou 75% de 40 questões. Quantas acertou?',['25','28','30','35'],'C','40 × 0,75 = 30.','2.4'],
+ ['MAT','Média aritmética','Qual é a média aritmética de 6, 8 e 10?',['6','7','9','8'],'D','(6+8+10)/3 = 8.','2.6'],
+ ['MAT','Equação de primeiro grau','Qual é o valor de x em 3x + 6 = 21?',['5','7','9','15'],'A','3x=15, portanto x=5.','2.8'],
+ ['CP','Excel: células','Como se identifica a célula da coluna B e linha 3 no Excel?',['3B','B3','B-3','3-B'],'B','A referência A1 utiliza a letra da coluna seguida do número da linha.','3.60'],
+ ['CP','Excel: fórmulas','Qual fórmula soma os valores de A1 até A5 no Excel em português?',['=MEDIA(A1:A5)','=MAXIMO(A1:A5)','=SOMA(A1:A5)','=MINIMO(A1:A5)'],'C','SOMA adiciona os valores do intervalo inclusivo A1:A5.','3.60'],
+ ['CP','Excel: estrutura','Uma pasta de trabalho do Excel pode conter:',['Somente uma célula.','Somente uma linha.','Apenas gráficos, sem dados.','Uma ou mais planilhas.'],'D','A pasta de trabalho é o arquivo que organiza uma ou mais planilhas.','3.60'],
+ ['CP','Excel: gráficos','Qual recurso é adequado para representar visualmente a comparação entre quantidades de diferentes categorias?',['Gráfico de colunas.','Alteração da margem da página.','Renomeação da planilha.','Ocultação do cabeçalho.'],'A','Gráficos de colunas permitem comparar valores entre categorias pela altura das colunas.','3.60']
+];
+export const demoQuestions:Question[]=data.map(([subjectCode,topic,statement,alternatives,correct,explanation,ref],i)=>{const externalId='DEMO-'+String(i+1).padStart(3,'0');return {id:externalId,versionId:externalId+'-v1',externalId,contestCode:'CFS2027',subjectCode,topic,statement,alternatives,correct,explanation,source:'Anexo A, '+ref+'; questão autoral de demonstração.',difficulty:'MEDIA',demo:true,annulled:false,status:'PUBLICADA'}});
+export const demoPackage:Content={id:'demo-cfs2027-v1',schemaVersion:1,version:1,rule:cfsRule,questions:demoQuestions};

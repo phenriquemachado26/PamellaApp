@@ -1,0 +1,2 @@
+import {defineConfig,devices} from '@playwright/test';
+export default defineConfig({testDir:'./tests',timeout:45000,fullyParallel:false,workers:1,use:{baseURL:'http://127.0.0.1:3000',...devices['Desktop Chrome'],launchOptions:{executablePath:process.env.PLAYWRIGHT_CHROMIUM_PATH||undefined,args:['--no-sandbox']}},webServer:{command:'npm run dev -w @pamella/web -- --hostname 127.0.0.1',url:'http://127.0.0.1:3000',reuseExistingServer:!process.env.CI,timeout:120000,env:{NEXT_PUBLIC_ENABLE_DEMO:'true',NEXT_TELEMETRY_DISABLED:'1'}},reporter:'list'});

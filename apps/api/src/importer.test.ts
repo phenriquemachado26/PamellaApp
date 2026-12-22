@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {cfsRule,demoQuestions} from '@pamella/test-fixtures';import {exportRow,validateRows,makeXlsx,parseImport} from './importer.ts';
+const rules=new Map([[cfsRule.contestCode,cfsRule]]);
+test('importação válida e idempotência',()=>{const q=demoQuestions[0];const row=exportRow(q);assert.equal(validateRows([row],rules,new Map())[0].status,'NEW');assert.equal(validateRows([row],rules,new Map([[q.contestCode+'|'+q.externalId,q]]))[0].status,'UNCHANGED');assert.equal(validateRows([row,row],rules,new Map())[1].status,'INVALID');});
+test('rejeita gabarito e referência inválidos',()=>{const r=validateRows([{...exportRow(demoQuestions[0]),correta:'E',disciplina_codigo:'XX'}],rules,new Map())[0];assert.equal(r.status,'INVALID');assert.ok(r.errors.length>=2);});
+test('XLSX ida e volta, fórmula em alternativa como texto',async()=>{const b=await makeXlsx([exportRow(demoQuestions[7])],[cfsRule]);const rows=await parseImport('modelo.xlsx',b);assert.equal(rows[0].alternativa_c,'=SOMA(A1:A5)');});
