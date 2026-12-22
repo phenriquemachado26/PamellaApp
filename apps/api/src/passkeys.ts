@@ -70,6 +70,11 @@ export async function passkeyRoutes(app:FastifyInstance){
     cookies(reply,access,refresh);
     return profile({id:u.id,name:u.name,email:u.email,role:u.role,avatar:u.avatar});
   });
+  app.get('/passkeys',async req=>{
+    const s=await auth(req);
+    const [[row]]=await pool.query<RowDataPacket[]>('SELECT COUNT(*) as c FROM Passkey WHERE userId=?',[s.userId]);
+    return {active:Number(row.c)>0};
+  });
   app.delete('/passkeys',async req=>{
     const s=await auth(req);
     await pool.query('DELETE FROM Passkey WHERE userId=?',[s.userId]);
