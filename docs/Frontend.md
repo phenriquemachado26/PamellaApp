@@ -1,0 +1,135 @@
+# Frontend — PamellaApp
+
+> Consultar antes de criar componentes. Reutilizar o que já existe. Atualizar após alterações aprovadas.
+
+## Stack
+
+| Item | Versão / Detalhe |
+| --- | --- |
+| Linguagem | TypeScript |
+| Framework (web) | Next.js (App Router), PWA |
+| Framework (mobile) | Expo Router / React Native (Android/iOS) |
+| Bundler | Next.js (web) / Metro (mobile) |
+| Roteamento | Next.js App Router (web, single-page com controle de `screen` em estado) / Expo Router (mobile) |
+| CSS | CSS puro (`apps/web/app/globals.css`), **não** Tailwind/shadcn — divergência deliberada já estabelecida neste projeto antes desta tarefa, mantida sem bloqueio |
+| Componentes | Próprios (sem biblioteca de design externa) |
+| Gerenciador de estado | Estado local (`useState`/`useEffect`), sem Redux/Zustand |
+| Armazenamento local | Web: IndexedDB. Mobile: SQLite + Expo SecureStore |
+| Requisições | `fetch` via helper `json()` próprio |
+| Ícones | `lucide-react` (web) / `lucide-react-native` (mobile) |
+| Gerenciador de pacotes | npm (workspaces) |
+| Runtime | Node.js >= 22.13 |
+
+## Design system
+
+| Atributo | Valor |
+| --- | --- |
+| Cor de fundo (claro) | `--bg:#F8FAFC` |
+| Cor de fundo (escuro) | `--bg:#0B1220` |
+| Cor primária | `--navy:#14243D` |
+| Cor de destaque | `--gold:#DDB66B` |
+| Cor de sucesso / ativo | `--green` (`#166534` claro / `#86EFAC` escuro); verde fluorescente `#22c55e` usado especificamente no indicador "Online" e em "Biometria ativa" |
+| Cor de erro | `--red` (`#B91C1C` claro / `#FCA5A5` escuro) |
+| Cor de alerta | `--amber` (`#92400e` claro / `#FCD34D` escuro) |
+| Texto | `--text` (`#14243D` claro / `#F8FAFC` escuro) |
+| Tema | Claro e escuro, via `[data-theme=dark]` e `prefers-color-scheme`; tela de login sempre força fundo escuro (`.login .login-area{background:#0B1220}`) |
+| Biblioteca de ícones | `lucide-react` / `lucide-react-native` |
+
+Regras visuais fixas:
+
+- Não usar emoji como ícone — usar `lucide-react`/`lucide-react-native`.
+- Toda cor de texto sobre fundo colorido deve ser verificada com o fundo real do contêiner, não assumida pelo tema — bug já ocorrido nesta tarefa (texto claro sobre fundo claro na tela de login web).
+- Botão "Biometria ativa" usa a mesma cor verde fluorescente do indicador "Online" (`#22c55e`), para reforçar visualmente o significado de "ativo".
+
+## Estrutura de diretórios do frontend
+
+```text
+apps/web/app/
+  page.tsx           # tela única controlada por estado (`screen`): home, study, result, history, profile
+  admin/page.tsx      # painel administrativo (web-only)
+  Passkeys.tsx         # componente de biometria/WebAuthn (login + perfil)
+  globals.css          # design system e estilos globais
+apps/mobile/app/
+  index.tsx            # tela única controlada por estado: home, study, result, history, profile
+```
+
+## Mapa de componentes
+
+Consultar antes de criar qualquer componente. Se existir equivalente, reutilizar.
+
+| Componente | Arquivo | Finalidade | Usado em | Reutilizável |
+| --- | --- | --- | --- | --- |
+| `Passkeys` | `apps/web/app/Passkeys.tsx` | Registro/remoção de chave de acesso (WebAuthn) e exibição de status "Biometria ativa" | Login web, Perfil web | Sim |
+| Toggle deslizante de matéria (`.switch`/`.switch-slider`/`.switch-row`) | `apps/web/app/globals.css` + markup em `page.tsx` | Seleção múltipla de matérias no modo Demonstração | Tela Estudar (web, modo `DEMO`) | Sim — padrão reutilizável para qualquer seleção on/off por item |
+| Cartão (`.card`) | `apps/web/app/globals.css` | Contêiner padrão de seções | Todas as telas web | Sim |
+| `Card`/`H`/`T`/`B` (mobile) | `apps/mobile/app/index.tsx` | Equivalentes mobile de cartão, título, texto e botão | Todas as telas mobile | Sim |
+
+## Telas e rotas
+
+| Rota | Tela | Componente raiz | Acesso | Regras de negócio |
+| --- | --- | --- | --- | --- |
+| `/` (estado `home`) | T-01 Início | `apps/web/app/page.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | — |
+| `/` (estado `study`) | T-02 Estudar | `apps/web/app/page.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-001, RN-STUDY-002, RN-STUDY-003 |
+| `/` (estado `result`) | T-04 Resultado da sessão | `apps/web/app/page.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-004 |
+| `/` (estado `profile`) | T-05 Perfil | `apps/web/app/page.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-005 |
+| `/admin` | T-03 Administração | `apps/web/app/admin/page.tsx` | `ADMIN` — exclusivo do app web, sem equivalente mobile | ver `docs/Auth.md` |
+| Expo Router `index` (estado `home`/`study`/`result`/`profile`) | Telas equivalentes no app mobile | `apps/mobile/app/index.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` — **apenas para responder perguntas**, sem painel administrativo | RN-STUDY-001 (mobile ainda não recebeu RN-STUDY-002/003/004 — ver pendência abaixo) |
+
+A lógica de decisão de cada tela é documentada em `docs/RegrasNegocio.md`, não aqui. Este arquivo trata da forma; aquele trata do comportamento.
+
+**Pendência conhecida:** o app mobile (`apps/mobile/app/index.tsx`) ainda não recebeu o início instantâneo do modo `LIVRE`, os filtros de matéria/dificuldade do modo `DEMO` nem a remoção da seção "Revisão comentada" na tela de resultado — essas mudanças foram aplicadas apenas no web nesta tarefa. Confirmar com o usuário se deseja paridade mobile.
+
+## Padrões de estado da interface
+
+| Estado | Componente padrão | Regra |
+| --- | --- | --- |
+| Carregando | Texto "Carregando…" / `online` indicator | Usado enquanto aguarda resposta de rede |
+| Vazio (sem pacote de conteúdo) | Cartão com mensagem "Conteúdo ainda não disponível" (web) / "Suas questões ainda não foram baixadas…" (mobile) | Exibido quando `!latest`; download automático ocorre em segundo plano, sem botão manual (RN-STUDY-005) |
+| Erro | `error` em estado local, exibido em texto no card | Falha de rede ou validação |
+| Sem permissão (admin) | Card "Acesso restrito" com link "Voltar ao estudo" | Exibido em `/admin` quando `role!=='ADMIN'` |
+
+## Formulários e validação
+
+- Sem biblioteca de formulário dedicada (campos controlados via `useState`).
+- Validação de schema no backend: Zod (`apps/api`).
+- Exibição de erro: mensagem textual simples dentro do card do formulário.
+- Regra: validação no cliente **nunca** substitui validação no servidor.
+
+## Acessibilidade
+
+- Contraste mínimo: 4.5:1 — verificado manualmente (bug de contraste já corrigido nesta tarefa na tela de login).
+- Foco visível obrigatório em elementos interativos.
+- `aria-label` obrigatório em botões apenas com ícone.
+- Navegação por teclado nos fluxos principais (web).
+
+## Responsividade
+
+| Breakpoint | Largura | Comportamento |
+| --- | --- | --- |
+| Mobile (media query) | conforme `globals.css` | Ajusta `.login-area` e demais contêineres para layout de tela estreita |
+| Desktop | padrão | Layout com menu lateral (`.side-menu`) |
+
+## Testes de frontend
+
+- Framework: nenhum framework de teste de componente dedicado (sem Jest/RTL/Vitest nesta camada).
+- Verificação atual: `tsc --noEmit` (`npm run typecheck`) por workspace.
+- Testes end-to-end: Playwright (`npm run test:e2e`), fora do escopo desta tarefa.
+- Mock de rede: não aplicável nesta camada.
+
+## Regras de alteração
+
+1. Consultar este arquivo e o mapa de componentes.
+2. Consultar `docs/RegrasNegocio.md` se a alteração muda comportamento ou regra de exibição.
+3. Reutilizar componente existente sempre que possível.
+4. Respeitar o design system (CSS puro, sem introduzir Tailwind/shadcn sem decisão explícita do usuário).
+5. Implementar.
+6. Atualizar o mapa de componentes.
+7. Atualizar as regras de negócio afetadas.
+8. Atualizar ou criar testes.
+9. Executar Validator, Tester e Security Specialist.
+
+## Histórico
+
+| Data | Componente / tela | Alteração | Motivo |
+| --- | --- | --- | --- |
+| 2026-12-22 | Documento | Criado | Gatilho acionado por mudanças significativas de tela nesta tarefa (estudo livre instantâneo, demonstração com filtros, resultado sem revisão comentada, perfil sem downloads/sincronização manual, menu com item Administração, botão "Biometria ativa") |

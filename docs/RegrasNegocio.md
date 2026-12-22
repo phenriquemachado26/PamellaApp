@@ -45,8 +45,8 @@
 | Administrador (`ADMIN`) | Papel com acesso total, incluindo gestão de usuários | `User.role`, `apps/api/src/admin.ts` |
 | Estudante I (`ESTUDANTE_I`) | Papel padrão de quem entra via Google; acesso apenas a estudo livre e demonstração | `User.role`, `apps/api/src/sync.ts` |
 | Estudante II (`ESTUDANTE_II`) | Estudante com acesso também ao modo simulado | `User.role` |
-| Estudo livre (`LIVRE`) | Prática de questões aleatórias, correção imediata, sem tempo | `@pamella/contracts` `Mode` |
-| Demonstração (`DEMO`) | Simulado reduzido (até 10 questões autorais), sem exigir conta Google | `@pamella/contracts` `Mode` |
+| Estudo livre (`LIVRE`) | Prática de questões 100% aleatórias entre todo o banco publicado, sem seleção de matéria/dificuldade/assunto, início instantâneo (sem tela de configuração), correção imediata, sem tempo | `@pamella/contracts` `Mode`, `apps/web/app/page.tsx:begin` |
+| Demonstração (`DEMO`) | Simulado reduzido: até 10 questões sorteadas do banco publicado, com seleção opcional de matéria (switches) e dificuldade; nota de treino 0–10, sem classificação editalícia | `@pamella/contracts` `Mode`, `packages/domain/src/index.ts:selectQuestions` |
 | Simulado (`SIMULADO`) | Composição de prova conforme regra do edital (`Rule`), com tempo e nota mínima por matéria | `@pamella/contracts` `Mode` |
 
 ---
@@ -56,10 +56,12 @@
 | ID | Tela | Rota | Arquivo principal | Papéis com acesso | Regras | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | T-01 | Login | `/` (não autenticado) | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | Público | RN-AUTH-001, RN-AUTH-002 | confirmada |
-| T-02 | Estudar (seleção de modo) | `/` (autenticado, aba "Estudar") | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-001 | confirmada |
+| T-02 | Estudar (seleção de modo) | `/` (autenticado, aba "Estudar") | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | RN-STUDY-001, RN-STUDY-002, RN-STUDY-003 | confirmada |
 | T-03 | Painel administrativo — Usuários | `/admin` (aba "Usuários") | `apps/web/app/admin/page.tsx` | `ADMIN` | RN-AUTH-003 | confirmada |
+| T-04 | Resultado da sessão | `/` (autenticado, após finalizar tentativa) | `apps/web/app/page.tsx` (tela `result`), `apps/mobile/app/index.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-004 | confirmada |
+| T-05 | Perfil | `/` (autenticado, aba "Perfil") | `apps/web/app/page.tsx` (tela `profile`), `apps/mobile/app/index.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-005 | confirmada |
 
-Demais telas (histórico, perfil, importação, pacotes, exame) ainda não documentadas aqui — `a definir` nesta tarefa, fora do escopo do pedido de três tipos de usuário.
+Demais telas (histórico, importação, pacotes, exame) ainda não documentadas aqui — `a definir`, fora do escopo das tarefas que criaram/atualizaram este arquivo até agora.
 
 ---
 
@@ -95,15 +97,15 @@ Demais telas (histórico, perfil, importação, pacotes, exame) ainda não docum
 
 | Ação | Condição de habilitação | Papel exigido | Efeito | Regra |
 | --- | --- | --- | --- | --- |
-| Iniciar estudo livre | Pacote de conteúdo baixado | qualquer papel autenticado | Inicia tentativa modo `LIVRE` | — |
-| Iniciar demonstração | Pacote de conteúdo baixado | qualquer papel autenticado | Inicia tentativa modo `DEMO` | — |
+| Iniciar estudo livre | Pacote de conteúdo baixado | qualquer papel autenticado | Início **instantâneo**, sem tela de configuração: sorteia questões 100% aleatórias de todo o banco publicado, sem filtro de matéria/dificuldade/assunto e sem exibir nome/versão do edital. Acionável tanto no card "Começar a estudar"/"Estudo livre" da Home quanto dentro de "Estudar" | RN-STUDY-002 |
+| Iniciar demonstração | Pacote de conteúdo baixado | qualquer papel autenticado | Exibe seleção de matéria (switches deslizantes, opcional) e dificuldade (opcional); inicia tentativa modo `DEMO` sorteando até 10 questões do banco publicado que atendam ao filtro | RN-STUDY-003 |
 | Iniciar simulado | Pacote de conteúdo baixado e cobertura completa do edital | `ADMIN` ou `ESTUDANTE_II` | Inicia tentativa modo `SIMULADO`; oculto na interface e rejeitado no servidor (403) para `ESTUDANTE_I` | RN-STUDY-001 |
 
 #### Estados da tela
 
 | Estado | Quando ocorre | O que o usuário vê |
 | --- | --- | --- |
-| Sem permissão (simulado) | `role==='ESTUDANTE_I'` | Card/botão "Simulado de concurso" não é exibido; seletor de modo mostra apenas Livre e Demonstração |
+| Sem permissão (simulado) | `role==='ESTUDANTE_I'` | Card/botão "Simulado de concurso" não é exibido; seletor de modo mostra apenas Demonstração (e Simulado quando aplicável) — Estudo livre não aparece mais no seletor por não ter mais tela de configuração própria |
 
 ---
 
@@ -112,7 +114,7 @@ Demais telas (histórico, perfil, importação, pacotes, exame) ainda não docum
 - **Objetivo:** permitir que um administrador visualize, bloqueie/desbloqueie e migre o papel de qualquer usuário.
 - **Rota:** `/admin` (aba "Usuários").
 - **Arquivo:** `apps/web/app/admin/page.tsx`, `apps/api/src/admin.ts` (`PATCH /admin/users/:id`).
-- **Acesso:** `ADMIN` (com MFA válido há ≤12h — ver `docs/Auth.md`).
+- **Acesso:** `ADMIN` — basta sessão válida com esse papel (MFA removido em 2026-12-22; ver `docs/Auth.md`). Acessível pelo item "Administração" no menu principal do app web (visível apenas para `ADMIN`) ou diretamente pela URL `/admin`. Exclusivo do app web — o app mobile não tem rota equivalente.
 - **Status:** confirmada.
 
 #### Ações disponíveis
@@ -128,6 +130,56 @@ Demais telas (histórico, perfil, importação, pacotes, exame) ainda não docum
 | --- | --- | --- | --- |
 | `role` (no PATCH) | Não (mas `status` ou `role` devem estar presentes) | Enum `ADMIN`/`ESTUDANTE_I`/`ESTUDANTE_II` | Erro de validação Zod padrão |
 | `id` (usuário-alvo) | Sim | Não pode ser igual ao `userId` da sessão autenticada | "Não é possível alterar a própria conta." |
+
+---
+
+### T-04 — Resultado da sessão
+
+- **Objetivo:** mostrar o desempenho do estudante ao final de uma tentativa (livre, demonstração ou simulado).
+- **Rota:** `/` (autenticado), tela `result`, exibida após finalizar uma tentativa ou ao abrir um item do histórico.
+- **Arquivo:** `apps/web/app/page.tsx` (tela `result`), `apps/mobile/app/index.tsx`.
+- **Acesso:** `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` (qualquer dono da tentativa).
+- **Status:** confirmada.
+
+#### Ações disponíveis
+
+| Ação | Condição de habilitação | Papel exigido | Efeito | Regra |
+| --- | --- | --- | --- | --- |
+| Repetir estudo | — | qualquer papel autenticado | Se a tentativa era `LIVRE`, inicia instantaneamente uma nova tentativa `LIVRE` (sem tela de configuração); caso contrário, abre a tela "Estudar" no modo da tentativa | RN-STUDY-002, RN-STUDY-004 |
+| Voltar ao início | — | qualquer papel autenticado | Volta para a Home | — |
+
+#### Conteúdo exibido
+
+| Elemento | Exibido | Regra |
+| --- | --- | --- |
+| Cartão de pontuação/nota | Sim | — |
+| Cartão "Desempenho por matéria" | Sim | — |
+| "Revisão comentada" (lista de questões com gabarito e explicação) | **Não** (removido) | RN-STUDY-004 |
+
+---
+
+### T-05 — Perfil
+
+- **Objetivo:** gerenciar conta, tema, biometria/chaves de acesso e privacidade.
+- **Rota:** `/` (autenticado), aba "Perfil".
+- **Arquivo:** `apps/web/app/page.tsx` (tela `profile`), `apps/web/app/Passkeys.tsx`, `apps/mobile/app/index.tsx`.
+- **Acesso:** `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II`.
+- **Status:** confirmada.
+
+#### Ações disponíveis
+
+| Ação | Condição de habilitação | Papel exigido | Efeito | Regra |
+| --- | --- | --- | --- | --- |
+| Ativar/gerenciar biometria (Passkey) | Navegador com suporte a WebAuthn | qualquer papel autenticado | Registra chave; botão mostra "Biometria ativa" (texto verde) quando a conta já tem ao menos uma chave (`GET /passkeys`) | RN-STUDY-005 |
+| Remover todas as chaves da conta | Ao menos uma chave registrada | qualquer papel autenticado | `DELETE /passkeys`; próximo login exige Google | — |
+| Acessar painel administrativo | `role==='ADMIN'` | `ADMIN` | Link movido do Perfil para o menu principal (ver T-03) — **não existe mais dentro de Perfil** | — |
+
+#### Funcionalidades removidas desta tela
+
+| Funcionalidade | Status | Motivo |
+| --- | --- | --- |
+| Seção "Downloads e sincronização" (seletor de concurso, botão "Baixar/atualizar questões", botão "Sincronizar agora") | Removida (web e mobile) | Pedido explícito do usuário. O download do pacote mais recente e o envio de eventos pendentes continuam automáticos em segundo plano (login, retomada de foco/visibilidade, intervalo); só a ação manual foi retirada |
+| Botão "Exportar meus dados" | Removido (web; não existia no mobile) | Pedido explícito do usuário. O endpoint `GET /me/export` continua existindo no backend, sem botão de acesso na interface |
 
 ---
 
@@ -189,6 +241,63 @@ Demais telas (histórico, perfil, importação, pacotes, exame) ainda não docum
 - **Motivo da regra:** diferenciar o benefício de `ESTUDANTE_II` sobre `ESTUDANTE_I` por uma forma de estudo adicional (simulado estruturado), conforme pedido do usuário.
 - **Pendência:** confirmar com o usuário se o mapeamento `ESTUDANTE_I → {LIVRE, DEMO}` / `ESTUDANTE_II → {LIVRE, DEMO, SIMULADO}` é exatamente o pretendido, ou se "outra forma de responder" tinha outro significado.
 
+### RN-STUDY-002 — Estudo livre instantâneo e totalmente aleatório
+
+- **Tela:** T-02, T-04
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("quando clico em estudo livre, não precisa exibir PMESP - CFS/2027 - versão... as perguntas virão aleatoriamente... quando clicar em estudo livre já inicie as perguntas")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Usuário aciona "Estudo livre" (Home ou dentro de "Estudar") | Tentativa modo `LIVRE` inicia imediatamente, sem tela de configuração, sem seleção de matéria/dificuldade/assunto/filtro e sem exibir nome/versão do edital | `apps/web/app/page.tsx:begin`, botões que chamam `begin('LIVRE')` diretamente | confirmada |
+| Questões do modo `LIVRE` | Sorteadas aleatoriamente de **todo** o banco de questões publicado (`status==='PUBLICADA'`, não anulada), sem filtro algum | `packages/domain/src/index.ts:selectQuestions` | confirmada |
+| Tela de resultado de uma tentativa `LIVRE`, botão "Repetir estudo" | Inicia nova tentativa `LIVRE` instantaneamente (mesmo comportamento acima), em vez de abrir a tela de configuração | `apps/web/app/page.tsx` (tela `result`) | confirmada |
+
+- **Caso não previsto:** nenhum — modo `LIVRE` nunca teve restrição de papel; continua disponível a `ADMIN`, `ESTUDANTE_I` e `ESTUDANTE_II`.
+- **Motivo da regra:** simplificar o fluxo de estudo livre, já que a aleatoriedade total torna irrelevante qualquer seleção prévia de matéria, dificuldade, assunto ou edital.
+
+### RN-STUDY-003 — Demonstração com seleção de matéria e dificuldade, sorteando do banco publicado
+
+- **Tela:** T-02
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("Simulado demonstrativo / o estudante escolhe as matérias e a dificuldade / flag deslizante para as matérias")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Usuário abre "Estudar" e seleciona o modo "Simulado demonstrativo" (`DEMO`) | Exibe lista de matérias do edital com switch deslizante por matéria (nenhuma marcada = todas) e um seletor de dificuldade (Todas/`FACIL`/`MEDIA`/`DIFICIL`) | `apps/web/app/page.tsx` (tela `study`, ramo `DEMO`) | confirmada |
+| Início da tentativa `DEMO` | Sorteia até 10 questões entre as `PUBLICADA` e não anuladas que atendam ao filtro de matéria/dificuldade escolhido | `packages/domain/src/index.ts:selectQuestions` (`mode==='DEMO'` limita a `slice(0,10)`) | confirmada |
+
+- **Caso não previsto:** antes desta mudança, o modo `DEMO` só sorteava entre as 10 questões fixas marcadas `demo:true` nos fixtures de desenvolvimento; como as questões reais importadas em produção têm `demo:false`, o modo ficaria sem nenhuma questão disponível para contas reais. A restrição por `q.demo` foi removida de `selectQuestions` para todos os modos — mantém-se apenas o uso do fixture local de 10 questões demo no modo sandbox (`demoPackage`, conta de demonstração local), que não passa por este filtro.
+- **Motivo da regra:** permitir que o modo demonstrativo seja útil com o banco real de produção, e dar ao estudante controle sobre matéria/dificuldade nesse modo.
+
+### RN-STUDY-004 — Tela de resultado sem revisão comentada
+
+- **Tela:** T-04
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("quando finalizar, apenas mostre o cartão com os pontos acumulados e o desempenho por matérias / não exiba a revisão comentada")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Tela de resultado de qualquer tentativa (`LIVRE`, `DEMO` ou `SIMULADO`) | Exibe apenas o cartão de pontuação/nota e o cartão "Desempenho por matéria"; não exibe a lista de questões com gabarito/explicação ("Revisão comentada") | `apps/web/app/page.tsx` (tela `result`) | confirmada |
+
+- **Caso não previsto:** o app mobile (`apps/mobile/app/index.tsx`) ainda exibe a seção "Revisão comentada" na tela de resultado — paridade com o web pendente, não aplicada nesta tarefa.
+- **Motivo da regra:** simplificar a tela de resultado conforme pedido do usuário.
+
+### RN-STUDY-005 — Perfil sem downloads/sincronização manual nem exportação de dados
+
+- **Tela:** T-05
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("para que serve o Downloads e sincronização / exclua essa funcionalidade tanto do mobile quanto do web"; "exluir em ambos o botão exportar meus dados")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Tela de Perfil (web e mobile) | Não exibe seção/card de downloads e sincronização manual (seletor de concurso, botão de baixar pacote, botão de sincronizar agora), nem botão "Exportar meus dados" | `apps/web/app/page.tsx` (tela `profile`), `apps/mobile/app/index.tsx` (tela `profile`) | confirmada |
+| Download do pacote de conteúdo | Automático em segundo plano, ao detectar login e ausência de pacote baixado para o concurso (sem interação do usuário) | `apps/web/app/page.tsx` (efeito de auto-download), `apps/mobile/app/index.tsx:sync` | confirmada |
+| Sincronização de eventos pendentes (`outbox`) com o servidor | Automática em segundo plano (login, retomada de foco/visibilidade, intervalo periódico) | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx:sync` | confirmada (já existia antes desta tarefa) |
+
+- **Caso não previsto:** o endpoint `GET /me/export` continua ativo no backend; só o botão de acesso na interface web foi removido (não havia botão equivalente no mobile).
+- **Motivo da regra:** simplificar a tela de Perfil, já que baixar pacote e sincronizar eventos já não exigiam ação manual do usuário.
+
 ---
 
 ## Regras por objeto / entidade
@@ -239,8 +348,12 @@ Demais telas (histórico, perfil, importação, pacotes, exame) ainda não docum
 | RN-AUTH-002 | `apps/api/src/auth.ts:upsertUser`, `BOOTSTRAP_ADMIN_EMAIL` | `apps/api/src/auth.test.ts` | 2026-12-22 |
 | RN-AUTH-003 | `apps/api/src/admin.ts` (`PATCH /admin/users/:id`) | sem teste automatizado dedicado nesta tarefa (dívida registrada em `docs/Progresso.md`) | — |
 | RN-STUDY-001 | `apps/api/src/sync.ts:processEvent`, `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | `apps/api/src/database.integration.ts` (requer MySQL real; não executado nesta sessão) | — |
+| RN-STUDY-002 | `apps/web/app/page.tsx:begin`, `packages/domain/src/index.ts:selectQuestions` | `packages/domain/src/domain.test.ts` (cobre sorteio geral, não o atalho de UI) | 2026-12-22 |
+| RN-STUDY-003 | `apps/web/app/page.tsx` (tela `study`, ramo `DEMO`), `packages/domain/src/index.ts:selectQuestions` | `packages/domain/src/domain.test.ts` ("seed não pode iniciar simulado completo") | 2026-12-22 |
+| RN-STUDY-004 | `apps/web/app/page.tsx` (tela `result`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
+| RN-STUDY-005 | `apps/web/app/page.tsx` (tela `profile`), `apps/mobile/app/index.tsx` (tela `profile`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 
-Regra `confirmada` sem teste é dívida técnica — registrada em `docs/Progresso.md` (RN-AUTH-003 ainda sem teste automatizado).
+Regra `confirmada` sem teste é dívida técnica — registrada em `docs/Progresso.md` (RN-AUTH-003, RN-STUDY-004, RN-STUDY-005 ainda sem teste automatizado).
 
 ---
 
@@ -265,3 +378,5 @@ Nenhum conflito identificado nesta tarefa entre código e regra de negócio docu
 | --- | --- | --- | --- | --- |
 | 2026-12-22 | RN-AUTH-001, RN-AUTH-002, RN-AUTH-003, RN-STUDY-001 | criadas | Documento criado junto com a implementação dos três tipos de usuário | `.claude/plans/PamellaApp-2026-12-22-18-08-tres-tipos-usuario.md` |
 | 2026-12-22 | RN-STUDY-001 | alterada (texto da condição) | Security Specialist (revisão independente) apontou que a checagem por denylist (`role==='ESTUDANTE_I'`) deixaria um papel legado/desconhecido (ex.: `'STUDENT'`, anterior a esta migração) com acesso total por padrão; trocado para allow-list (`role==='ADMIN'||role==='ESTUDANTE_II'`), que nega por padrão | — |
+| 2026-12-22 | RN-STUDY-002, RN-STUDY-003, RN-STUDY-004, RN-STUDY-005 | criadas | Pedidos explícitos do usuário em sequência: estudo livre instantâneo e aleatório; demonstração com filtro de matéria/dificuldade sorteando todo o banco publicado; resultado sem revisão comentada; perfil sem downloads/sincronização manual nem exportação de dados | — |
+| 2026-12-22 | RN-AUTH (acesso administrativo) | alterada (ver `docs/Auth.md`) | MFA/TOTP removido do acesso administrativo a pedido do usuário; `auth(req,true)` passa a exigir apenas `role==='ADMIN'` | — |
