@@ -53,7 +53,7 @@ no momento da criação, não apenas os adicionados nesta tarefa.
 | `GET /v1/contests/:id/packages/latest` | sessão | Metadados do pacote de conteúdo mais recente (`id`, `version`, `checksum`, contagem por matéria) — sem o conteúdo completo. |
 | `GET /v1/packages/:id/download` | sessão | Baixa o conteúdo completo do pacote (`ContentPackage`), com `X-Checksum-SHA256`. |
 | `POST /v1/sync/events` | sessão | Aplica eventos (`start`/`answer`/`finish`) de uma tentativa, gravando/atualizando `AttemptRecord`. |
-| `GET /v1/sync` | sessão | Pull incremental por cursor (`updatedAt`) de tentativas e favoritos do próprio usuário. |
+| `GET /v1/sync` | sessão | Pull incremental por cursor (`updatedAt`) de tentativas e favoritos do próprio usuário. Resposta inclui `attemptIds` (**novo, 2026-12-22**) — conjunto completo e atual de ids de `AttemptRecord` do usuário (sem o limite/janela do cursor), usado pelo cliente para podar do estado local offline-first qualquer tentativa excluída no servidor (ex.: por exclusão administrativa). |
 | `GET /v1/attempts` | sessão | Últimas 100 tentativas (`snapshot`) do próprio usuário. |
 | `GET /v1/attempts/:id` | sessão | Uma tentativa específica do próprio usuário (`snapshot`+`score`). |
 
@@ -96,3 +96,6 @@ anteriormente e foi removida em 2026-12-22 junto com o requisito de MFA para adm
 - 2026-12-22: documento criado, cobrindo o estado real de todos os endpoints (não apenas os novos),
   incluindo as três rotas de gestão de tentativas por usuário adicionadas nesta tarefa
   (`GET/DELETE /v1/admin/users/:id/attempts`, `DELETE /v1/admin/users/:id/attempts/:attemptId`).
+- 2026-12-22: `GET /v1/sync` passou a retornar `attemptIds` (lista completa de ids de tentativas do
+  usuário), para que a exclusão administrativa de tentativas se reflita nos contadores locais do
+  app (offline-first) na próxima sincronização, não só no banco.
