@@ -252,7 +252,6 @@ Regra `confirmada` sem teste é dívida técnica — registrada em `docs/Progres
 | --- | --- | --- | --- |
 | Mapeamento exato de "outra forma de responder" do Estudante II | T-02 | Confirmar se RN-STUDY-001 reflete a intenção real do usuário | Marcar RN-STUDY-001 como `confirmada` |
 | Reinterpretação do estudo offline (cache transparente de perguntas/respostas vs. pacotes baixados manualmente) | T-02, perfil | Escopo da mudança arquitetural pedida pelo usuário ("não é para realizar download... e sim utilizar o sistema offline, deixando as perguntas e respostas em cache") | Qualquer alteração em `packages`/`SyncEvent`/outbox |
-| Aplicação do schema + lote de 100 questões (`apps/api/db/imports/CFS2027-CP-DUDH-001.json`) no banco de produção | — | Confirmação explícita do usuário antes de alterar dados em produção | Conclusão do pedido "atualizar o banco com as questões" |
 
 ### Conflitos detectados
 
