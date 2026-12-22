@@ -226,6 +226,23 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 - **Caso não previsto:** não há limite de quantos administradores podem existir; qualquer `ADMIN` pode promover outro usuário a `ADMIN`.
 - **Motivo da regra:** administração centralizada e auditável, sem o risco de um admin se autobloquear ou se autorrebaixar acidentalmente.
 
+### RN-AUTH-004 — Exclusão de tentativas de usuários pelo administrador
+
+- **Tela:** T-03
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("em administração, possibilitar excluir tentativas de usuarios (pois estou testando e a cada teste esta ficando registrado) / separar por usuario e ao clicar no usuario, exibe as tentativas desse usuario, possibilitando escolher uma ou todas para a exclusão")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Admin clica em "Ver tentativas" de um usuário na aba "Usuários" | Lista até 200 tentativas (`AttemptRecord`) desse usuário, mais recentes primeiro, com modo/data/percentual | `apps/api/src/admin.ts` (`GET /admin/users/:id/attempts`), `apps/web/app/admin/page.tsx` | confirmada |
+| Admin seleciona uma ou mais tentativas e confirma exclusão | Tentativas selecionadas são removidas (`DELETE /admin/users/:id/attempts/:attemptId` por item); exige confirmação (`confirm()`) antes de executar | idem | confirmada |
+| Admin aciona "Excluir todas" | Todas as tentativas do usuário são removidas em um único `DELETE /admin/users/:id/attempts`; exige confirmação | idem | confirmada |
+| Qualquer exclusão de tentativa | Grava `AuditLog` (`ATTEMPT_DELETE` ou `ATTEMPT_DELETE_ALL`) com o admin autor, o usuário afetado e (na exclusão total) a contagem removida | `apps/api/src/admin.ts` | confirmada |
+| Exclusão referenciando tentativa de outro usuário (`attemptId` não pertence a `:id`) | Rejeitado com 404 | `apps/api/src/admin.ts` | confirmada |
+
+- **Caso não previsto:** a exclusão é definitiva (hard delete) — não há soft-delete nem período de recuperação, pois o motivo declarado do usuário é justamente remover dados de teste que não devem persistir.
+- **Motivo da regra:** permitir que o administrador limpe tentativas geradas durante testes manuais, sem exigir acesso direto ao banco de produção.
+
 ### RN-STUDY-001 — Restrição de modo por papel
 
 - **Tela:** T-02
@@ -347,13 +364,14 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 | RN-AUTH-001 | `apps/api/src/auth.ts:upsertUser` | `apps/api/src/auth.test.ts` | 2026-12-22 |
 | RN-AUTH-002 | `apps/api/src/auth.ts:upsertUser`, `BOOTSTRAP_ADMIN_EMAIL` | `apps/api/src/auth.test.ts` | 2026-12-22 |
 | RN-AUTH-003 | `apps/api/src/admin.ts` (`PATCH /admin/users/:id`) | sem teste automatizado dedicado nesta tarefa (dívida registrada em `docs/Progresso.md`) | — |
+| RN-AUTH-004 | `apps/api/src/admin.ts` (`GET/DELETE /admin/users/:id/attempts`), `apps/web/app/admin/page.tsx` | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-STUDY-001 | `apps/api/src/sync.ts:processEvent`, `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | `apps/api/src/database.integration.ts` (requer MySQL real; não executado nesta sessão) | — |
 | RN-STUDY-002 | `apps/web/app/page.tsx:begin`, `packages/domain/src/index.ts:selectQuestions` | `packages/domain/src/domain.test.ts` (cobre sorteio geral, não o atalho de UI) | 2026-12-22 |
 | RN-STUDY-003 | `apps/web/app/page.tsx` (tela `study`, ramo `DEMO`), `packages/domain/src/index.ts:selectQuestions` | `packages/domain/src/domain.test.ts` ("seed não pode iniciar simulado completo") | 2026-12-22 |
 | RN-STUDY-004 | `apps/web/app/page.tsx` (tela `result`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-STUDY-005 | `apps/web/app/page.tsx` (tela `profile`), `apps/mobile/app/index.tsx` (tela `profile`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 
-Regra `confirmada` sem teste é dívida técnica — registrada em `docs/Progresso.md` (RN-AUTH-003, RN-STUDY-004, RN-STUDY-005 ainda sem teste automatizado).
+Regra `confirmada` sem teste é dívida técnica — registrada em `docs/Progresso.md` (RN-AUTH-003, RN-AUTH-004, RN-STUDY-004, RN-STUDY-005 ainda sem teste automatizado).
 
 ---
 
@@ -380,3 +398,4 @@ Nenhum conflito identificado nesta tarefa entre código e regra de negócio docu
 | 2026-12-22 | RN-STUDY-001 | alterada (texto da condição) | Security Specialist (revisão independente) apontou que a checagem por denylist (`role==='ESTUDANTE_I'`) deixaria um papel legado/desconhecido (ex.: `'STUDENT'`, anterior a esta migração) com acesso total por padrão; trocado para allow-list (`role==='ADMIN'||role==='ESTUDANTE_II'`), que nega por padrão | — |
 | 2026-12-22 | RN-STUDY-002, RN-STUDY-003, RN-STUDY-004, RN-STUDY-005 | criadas | Pedidos explícitos do usuário em sequência: estudo livre instantâneo e aleatório; demonstração com filtro de matéria/dificuldade sorteando todo o banco publicado; resultado sem revisão comentada; perfil sem downloads/sincronização manual nem exportação de dados | — |
 | 2026-12-22 | RN-AUTH (acesso administrativo) | alterada (ver `docs/Auth.md`) | MFA/TOTP removido do acesso administrativo a pedido do usuário; `auth(req,true)` passa a exigir apenas `role==='ADMIN'` | — |
+| 2026-12-22 | RN-AUTH-004 | criada | Pedido explícito do usuário: excluir tentativas de teste por usuário, com visualização por usuário e exclusão individual ou total | — |

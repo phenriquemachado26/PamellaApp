@@ -111,4 +111,26 @@ export async function adminRoutes(app:FastifyInstance){
  return {ok:true};
  });
  });
+ app.get('/admin/users/:id/attempts',async req=>{
+ await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);
+ const [rows]=await pool.query<RowDataPacket[]>('SELECT id,snapshot,score,finishedAt,updatedAt FROM AttemptRecord WHERE userId=? ORDER BY updatedAt DESC LIMIT 200',[id]);
+ return rows.map(r=>({id:r.id,mode:r.snapshot?.mode??null,startedAt:r.snapshot?.startedAt??null,finishedAt:r.finishedAt,updatedAt:r.updatedAt,percent:r.score?.percent??null}));
+ });
+ app.delete('/admin/users/:id/attempts/:attemptId',async req=>{
+ const s=await auth(req,true);const {id,attemptId}=z.object({id:z.string(),attemptId:z.string()}).parse(req.params);
+ return withTransaction(async cx=>{
+ const [result]=await cx.query<ResultSetHeader>('DELETE FROM AttemptRecord WHERE id=? AND userId=?',[attemptId,id]);
+ if(result.affectedRows===0)throw fail(404,'Tentativa não encontrada.');
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'ATTEMPT_DELETE',attemptId,JSON.stringify({userId:id})]);
+ return {ok:true};
+ });
+ });
+ app.delete('/admin/users/:id/attempts',async req=>{
+ const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);
+ return withTransaction(async cx=>{
+ const [result]=await cx.query<ResultSetHeader>('DELETE FROM AttemptRecord WHERE userId=?',[id]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'ATTEMPT_DELETE_ALL',id,JSON.stringify({count:result.affectedRows})]);
+ return {ok:true,count:result.affectedRows};
+ });
+ });
 }

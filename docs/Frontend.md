@@ -77,7 +77,7 @@ Consultar antes de criar qualquer componente. Se existir equivalente, reutilizar
 
 A lógica de decisão de cada tela é documentada em `docs/RegrasNegocio.md`, não aqui. Este arquivo trata da forma; aquele trata do comportamento.
 
-**Pendência conhecida:** o app mobile (`apps/mobile/app/index.tsx`) ainda não recebeu o início instantâneo do modo `LIVRE`, os filtros de matéria/dificuldade do modo `DEMO` nem a remoção da seção "Revisão comentada" na tela de resultado — essas mudanças foram aplicadas apenas no web nesta tarefa. Confirmar com o usuário se deseja paridade mobile.
+**Paridade mobile (atualizado em 2026-12-22):** o app mobile (`apps/mobile/app/index.tsx`) recebeu, nesta mesma sessão, o início instantâneo do modo `LIVRE`, os filtros de matéria/dificuldade do modo `DEMO`, a remoção da seção "Revisão comentada" e a simplificação do feedback de resposta ("Resposta correta."/"Resposta incorreta." + explicação) — confirmado pelo usuário via pergunta explícita ("Sim, replicar agora"). Web e mobile estão em paridade nesses pontos; a área administrativa (`/admin`) continua exclusiva do web.
 
 ## Padrões de estado da interface
 
@@ -133,3 +133,5 @@ A lógica de decisão de cada tela é documentada em `docs/RegrasNegocio.md`, n�
 | Data | Componente / tela | Alteração | Motivo |
 | --- | --- | --- | --- |
 | 2026-12-22 | Documento | Criado | Gatilho acionado por mudanças significativas de tela nesta tarefa (estudo livre instantâneo, demonstração com filtros, resultado sem revisão comentada, perfil sem downloads/sincronização manual, menu com item Administração, botão "Biometria ativa") |
+| 2026-12-22 | `/admin` — aba "Usuários" | Cada usuário passa a ter um botão "Ver tentativas" que expande um painel com a lista de tentativas (modo, data, percentual), checkbox por item, "Selecionar todas", "Excluir selecionadas" e "Excluir todas", todos com confirmação (`confirm()`) | Pedido explícito do usuário para limpar tentativas de teste, organizadas por usuário (RN-AUTH-004) |
+| 2026-12-22 | Pendência de paridade mobile | Removida — resolvida nesta mesma sessão (ver nota acima) | — |
