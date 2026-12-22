@@ -6,6 +6,7 @@ export const pool=mysql.createPool({
  user:process.env.MYSQL_USER,
  password:process.env.MYSQL_PASSWORD,
  connectionLimit:5,
+ allowPublicKeyRetrieval:true,
 });
 export async function withTransaction<T>(fn:(cx:mysql.PoolConnection)=>Promise<T>,isolation?:'SERIALIZABLE'):Promise<T>{
  const cx=await pool.getConnection();

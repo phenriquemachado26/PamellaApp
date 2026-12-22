@@ -9,6 +9,7 @@ async function main(){
   user:process.env.MYSQL_USER,
   password:process.env.MYSQL_PASSWORD,
   multipleStatements:true,
+  allowPublicKeyRetrieval:true,
  });
  try{
   await connection.query(sql);
