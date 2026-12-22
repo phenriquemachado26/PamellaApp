@@ -2,7 +2,7 @@ import type {Answer,Attempt,Content,Event,Mode,Question,Rule} from '@pamella/con
 export function shuffle<T>(list:readonly T[], random=Math.random):T[]{const a=[...list];for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 export function coverage(content:Content){return content.rule.subjects.map(s=>{const available=new Set(content.questions.filter(q=>q.subjectCode===s.code&&q.status==='PUBLICADA'&&!q.annulled).map(q=>q.id)).size;return {...s,available,missing:Math.max(0,s.count-available)};});}
 export function selectQuestions(content:Content,mode:Mode,subjects:string[]=[],filter?:(q:Question)=>boolean,random=Math.random){
- const pool=content.questions.filter(q=>q.status==='PUBLICADA'&&!q.annulled&&(mode==='DEMO'?q.demo:true));
+ const pool=content.questions.filter(q=>q.status==='PUBLICADA'&&!q.annulled);
  const distinct=[...new Map(pool.map(q=>[q.id,q])).values()];
  if(mode==='SIMULADO'){if(coverage(content).some(s=>s.missing))throw Error('Banco insuficiente para o simulado completo.');return content.rule.subjects.flatMap(s=>shuffle(distinct.filter(q=>q.subjectCode===s.code),random).slice(0,s.count));}
  const selected=shuffle(distinct.filter(q=>(!subjects.length||subjects.includes(q.subjectCode))&&(!filter||filter(q))),random);
