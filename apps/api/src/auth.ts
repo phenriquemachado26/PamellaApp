@@ -5,6 +5,7 @@ import {z} from 'zod';
 import type {RowDataPacket,ResultSetHeader} from 'mysql2/promise';
 import {pool,withTransaction} from './db.ts';
 import {sha} from './content.ts';
+const BOOTSTRAP_ADMIN_EMAIL='phenriquemachado26@gmail.com';
 const token=()=>randomBytes(32).toString('base64url');
 const challenge=(s:string)=>createHash('sha256').update(s).digest('base64url');
 export const webOrigin=()=>process.env.WEB_ORIGIN??'http://localhost:3000';
@@ -37,8 +38,9 @@ export async function issue(userId:string,platform:string){
   [id,userId,sha(access),sha(refresh),new Date(Date.now()+15*60000),new Date(Date.now()+30*86400000),platform]);
  return {access,refresh,session:{id}};
 }
-async function upsertUser(googleSub:string,email:string,name:string,avatar:string|null){
- await pool.query('INSERT INTO User (id,googleSub,email,name,avatar) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE email=VALUES(email),name=VALUES(name),avatar=VALUES(avatar)',[randomUUID(),googleSub,email,name,avatar]);
+export async function upsertUser(googleSub:string,email:string,name:string,avatar:string|null){
+ const role=email.toLowerCase()===BOOTSTRAP_ADMIN_EMAIL?'ADMIN':'ESTUDANTE_I';
+ await pool.query('INSERT INTO User (id,googleSub,email,name,avatar,role) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE email=VALUES(email),name=VALUES(name),avatar=VALUES(avatar)',[randomUUID(),googleSub,email,name,avatar,role]);
  const [rows]=await pool.query<UserRow[]>('SELECT * FROM User WHERE googleSub=?',[googleSub]);
  return rows[0];
 }

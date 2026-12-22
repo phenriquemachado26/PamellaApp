@@ -28,6 +28,6 @@ export const Event=z.discriminatedUnion('type',[
  z.object({eventId:z.string().uuid(),type:z.literal('report'),questionId:z.string(),message:z.string().trim().min(3).max(2000)})
 ]);
 export type Event=z.infer<typeof Event>;
-export type Profile={id:string;name:string;email:string;role:'STUDENT'|'ADMIN';avatar?:string|null};
+export type Profile={id:string;name:string;email:string;role:'ADMIN'|'ESTUDANTE_I'|'ESTUDANTE_II';avatar?:string|null};
 export const importColumns=['id_externo','concurso_codigo','disciplina_codigo','assunto','enunciado','alternativa_a','alternativa_b','alternativa_c','alternativa_d','correta','explicacao','fonte','dificuldade','status','demonstracao'] as const;
 export type ImportColumn=typeof importColumns[number];

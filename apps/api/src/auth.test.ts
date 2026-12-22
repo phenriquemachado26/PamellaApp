@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {createApp} from './app.ts';
 import {pool} from './db.ts';
+import {upsertUser} from './auth.ts';
 
 test('Google e chaves de acesso no mesmo domínio',async t=>{
   const origin='https://study.example.org';
@@ -27,4 +28,17 @@ test('Google e chaves de acesso no mesmo domínio',async t=>{
   assert.equal(login.json().userVerification,'required');
   assert.ok(login.cookies.find(c=>c.name==='pa_webauthn'&&c.secure&&c.httpOnly));
   assert.equal((await post('login/verify')).statusCode,400);
+});
+
+test('bootstrap: e-mail do primeiro administrador recebe papel ADMIN; demais recebem ESTUDANTE_I',async t=>{
+  const inserts:unknown[][]=[];
+  t.mock.method(pool,'query',async(sql:string,params:unknown[])=>{
+    if(sql.startsWith('INSERT INTO User'))inserts.push(params);
+    if(sql.startsWith('SELECT * FROM User'))return [[{id:'u',googleSub:params[0],role:inserts.at(-1)?.[5]}]];
+    return [[]];
+  });
+  await upsertUser('sub-admin','PHENRIQUEMACHADO26@gmail.com','Pamella Admin',null);
+  assert.equal(inserts[0][5],'ADMIN');
+  await upsertUser('sub-aluno','aluno@example.invalid','Aluno',null);
+  assert.equal(inserts[1][5],'ESTUDANTE_I');
 });

@@ -100,12 +100,14 @@ export async function adminRoutes(app:FastifyInstance){
  app.get('/admin/audit',async req=>{await auth(req,true);const [rows]=await pool.query<RowDataPacket[]>('SELECT * FROM AuditLog ORDER BY createdAt DESC LIMIT 100');return rows;});
  app.get('/admin/users',async req=>{await auth(req,true);const [rows]=await pool.query<RowDataPacket[]>('SELECT id,name,email,status,role FROM User LIMIT 100');return rows;});
  app.patch('/admin/users/:id',async req=>{
- const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);const {status}=z.object({status:z.enum(['ACTIVE','BLOCKED'])}).parse(req.body);
- if(id===s.userId)throw fail(400,'Não é possível bloquear a própria conta.');
+ const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);
+ const body=z.object({status:z.enum(['ACTIVE','BLOCKED']).optional(),role:z.enum(['ADMIN','ESTUDANTE_I','ESTUDANTE_II']).optional()}).refine(b=>b.status||b.role,'Informe status ou role.').parse(req.body);
+ if(id===s.userId)throw fail(400,'Não é possível alterar a própria conta.');
  return withTransaction(async cx=>{
- await cx.query('UPDATE User SET status=? WHERE id=?',[status,id]);
- if(status==='BLOCKED')await cx.query('UPDATE Session SET revokedAt=NOW(3) WHERE userId=?',[id]);
- await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'USER_STATUS',id,JSON.stringify({status})]);
+ if(body.status)await cx.query('UPDATE User SET status=? WHERE id=?',[body.status,id]);
+ if(body.role)await cx.query('UPDATE User SET role=? WHERE id=?',[body.role,id]);
+ if(body.status==='BLOCKED'||body.role)await cx.query('UPDATE Session SET revokedAt=NOW(3) WHERE userId=?',[id]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'USER_UPDATE',id,JSON.stringify(body)]);
  return {ok:true};
  });
  });
