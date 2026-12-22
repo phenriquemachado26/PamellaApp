@@ -1,6 +1,6 @@
 import type {FastifyInstance,FastifyRequest,FastifyReply} from 'fastify';
 import {OAuth2Client} from 'google-auth-library';
-import {createHash,randomBytes,randomUUID,createHmac,timingSafeEqual} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import type {RowDataPacket,ResultSetHeader} from 'mysql2/promise';
 import {pool,withTransaction} from './db.ts';
@@ -29,7 +29,7 @@ export async function auth(req:FastifyRequest,admin=false){
  if(!access)throw fail(401,'Entre na sua conta.');
  const session=await loadSession('accessHash',sha(access));
  if(!session||session.revokedAt||session.accessExpiresAt<new Date()||session.expiresAt<new Date()||session.user.status!=='ACTIVE')throw fail(401,'Sessão expirada.');
- if(admin&&(session.user.role!=='ADMIN'||!session.mfaAt||Date.now()-session.mfaAt.getTime()>12*3600000))throw fail(403,'Administração exige autorização e MFA.');
+ if(admin&&session.user.role!=='ADMIN')throw fail(403,'Administração exige autorização de administrador.');
  return session;
 }
 export async function issue(userId:string,platform:string){
@@ -46,8 +46,6 @@ export async function upsertUser(googleSub:string,email:string,name:string,avata
 }
 export function cookies(reply:FastifyReply,access:string,refresh:string){reply.setCookie('pa_access',access,{...cookieOptions(),maxAge:900});reply.setCookie('pa_refresh',refresh,{...cookieOptions(),maxAge:30*86400});}
 function clear(reply:FastifyReply){reply.clearCookie('pa_access',cookieOptions());reply.clearCookie('pa_refresh',cookieOptions());}
-function decodeBase32(s:string){const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';let buffer=0,bits=0;const out:number[]=[];for(const c of s.toUpperCase().replace(/=|\s/g,'')){const v=alphabet.indexOf(c);if(v<0)throw Error('TOTP inválido');buffer=(buffer<<5)|v;bits+=5;if(bits>=8){bits-=8;out.push((buffer>>bits)&255);}}return Buffer.from(out);}
-function verifyTotp(secret:string,code:string){if(!/^\d{6}$/.test(code))return false;const counter=Math.floor(Date.now()/30000);return [-1,0,1].some(d=>{const buf=Buffer.alloc(8);buf.writeBigUInt64BE(BigInt(counter+d));const mac=createHmac('sha1',decodeBase32(secret)).update(buf).digest();const offset=mac[mac.length-1]&15;const expected=String((mac.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,'0');return timingSafeEqual(Buffer.from(expected),Buffer.from(code));});}
 export async function authRoutes(app:FastifyInstance){
  app.get('/auth/google/start',async(req,reply)=>{
  const q=z.object({consent:z.literal('yes'),platform:z.enum(['web','mobile']).default('web'),challenge:z.string().regex(/^[\w-]{43}$/).optional()}).parse(req.query);
@@ -90,7 +88,6 @@ export async function authRoutes(app:FastifyInstance){
  });
  app.post('/auth/logout',async(req,reply)=>{const body=z.object({refresh:z.string().optional()}).default({}).parse(req.body??{});const r=body.refresh??req.cookies.pa_refresh;if(r)await pool.query('UPDATE Session SET revokedAt=NOW(3) WHERE refreshHash=?',[sha(r)]);else{try{const s=await auth(req);await pool.query('UPDATE Session SET revokedAt=NOW(3) WHERE id=?',[s.id]);}catch{}}clear(reply);return {ok:true};});
  app.get('/me',async req=>profile((await auth(req)).user));
- app.post('/auth/mfa',async req=>{const s=await auth(req);const {code}=z.object({code:z.string()}).parse(req.body);const secrets:Record<string,string>=JSON.parse(process.env.ADMIN_TOTP_SECRETS??'{}');if(s.user.role!=='ADMIN'||!secrets[s.user.id]||!verifyTotp(secrets[s.user.id],code))throw fail(403,'Código MFA inválido ou não configurado.');await pool.query('UPDATE Session SET mfaAt=NOW(3) WHERE id=?',[s.id]);return {ok:true};});
  app.get('/me/export',async req=>{const s=await auth(req);const [attempts]=await pool.query<RowDataPacket[]>('SELECT * FROM AttemptRecord WHERE userId=?',[s.userId]);const [favorites]=await pool.query<RowDataPacket[]>('SELECT * FROM Favorite WHERE userId=?',[s.userId]);const [reports]=await pool.query<RowDataPacket[]>('SELECT * FROM Report WHERE userId=?',[s.userId]);return {profile:profile(s.user),attempts,favorites:favorites.map(f=>({...f,active:!!f.active})),reports};});
  app.delete('/me',async(req,reply)=>{const s=await auth(req);await withTransaction(async cx=>{await cx.query('DELETE FROM MobileGrant WHERE userId=?',[s.userId]);await cx.query('DELETE FROM User WHERE id=?',[s.userId]);});clear(reply);return {ok:true};});
 }
