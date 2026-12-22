@@ -7,7 +7,7 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev:web": "npm run dev -w @pamella/web",
@@ -19,12 +19,29 @@
     "db:migrate": "npm run db:migrate -w @pamella/api",
     "db:seed": "npm run db:seed -w @pamella/api",
     "test:e2e": "playwright test",
-    "test:integration": "node --import tsx --test apps/api/src/database.integration.ts"
+    "test:integration": "node --import tsx --test apps/api/src/database.integration.ts",
+    "postinstall": "node scripts/compat-deps.cjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@types/node": "^22.18.0",
     "tsx": "^4.20.6",
     "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "postcss": "^8.5.35",
+    "semver@7": "^7.8.6",
+    "minimatch@9": "^11.0.21",
+    "minimatch@10": "^11.0.21",
+    "exceljs": {
+      "unzipper": "^0.12.5",
+      "uuid": "^11.1.1"
+    },
+    "css-select": "^7.0.0",
+    "tar@7": "^8.1.12",
+    "plist": "5.0.1",
+    "image-size": "2.0.3",
+    "decode-uri-component": "0.5.1",
+    "glob": "^15.0.9"
   }
 }

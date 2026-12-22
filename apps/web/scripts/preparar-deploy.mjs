@@ -20,12 +20,6 @@ for (const caminho of [
   }
 }
 
-// O rastreamento do Next 15 omite os exports module-sync usados pelo Node 22.
-for(const name of ["async-function","generator-function"]){
-  const path = "node_modules/"+name+"/require.mjs";
-  await cp(new URL("../../"+path,raiz),new URL("standalone/"+path,build));
-}
-
 await Promise.all([
   cp(fileURLToPath(new URL("public/", raiz)), fileURLToPath(new URL("public/", standalone)), { recursive: true }),
   cp(fileURLToPath(new URL("static/", build)), fileURLToPath(new URL(".next/static/", standalone)), { recursive: true }),

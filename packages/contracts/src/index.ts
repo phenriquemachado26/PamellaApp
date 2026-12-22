@@ -18,7 +18,7 @@ export const Mode=z.enum(['LIVRE','DEMO','SIMULADO']);
 export type Mode=z.infer<typeof Mode>;
 export const Answer=z.object({selected:Letter.nullable(),confirmed:z.boolean(),review:z.boolean()});
 export type Answer=z.infer<typeof Answer>;
-export const Attempt=z.object({id:z.string().uuid(),deviceId:z.string().min(1),packageId:z.string(),rule:Rule,mode:Mode,questionIds:z.array(z.string()).min(1),answers:z.record(Answer),startedAt:z.number().int().nonnegative(),deadlineAt:z.number().int().nonnegative().nullable(),finishedAt:z.number().int().nonnegative().nullable(),clockWarning:z.boolean().default(false)});
+export const Attempt=z.object({id:z.string().uuid(),deviceId:z.string().min(1),packageId:z.string(),rule:Rule,mode:Mode,questionIds:z.array(z.string()).min(1),answers:z.record(z.string(),Answer),startedAt:z.number().int().nonnegative(),deadlineAt:z.number().int().nonnegative().nullable(),finishedAt:z.number().int().nonnegative().nullable(),clockWarning:z.boolean().default(false)});
 export type Attempt=z.infer<typeof Attempt>;
 export const Event=z.discriminatedUnion('type',[
  z.object({eventId:z.string().uuid(),type:z.literal('start'),attempt:Attempt}),
