@@ -60,6 +60,7 @@
 | T-03 | Painel administrativo — Usuários | `/admin` (aba "Usuários") | `apps/web/app/admin/page.tsx` | `ADMIN` | RN-AUTH-003 | confirmada |
 | T-04 | Resultado da sessão | `/` (autenticado, após finalizar tentativa) | `apps/web/app/page.tsx` (tela `result`), `apps/mobile/app/index.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-004 | confirmada |
 | T-05 | Perfil | `/` (autenticado, aba "Perfil") | `apps/web/app/page.tsx` (tela `profile`), `apps/mobile/app/index.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-005 | confirmada |
+| T-06 | Painel administrativo — Banco de questões | `/admin` (aba "Banco de questões") | `apps/web/app/admin/page.tsx` | `ADMIN` | RN-AUTH-005 | confirmada |
 
 Demais telas (histórico, importação, pacotes, exame) ainda não documentadas aqui — `a definir`, fora do escopo das tarefas que criaram/atualizaram este arquivo até agora.
 
@@ -244,6 +245,23 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 - **Caso não previsto:** a exclusão é definitiva (hard delete) — não há soft-delete nem período de recuperação, pois o motivo declarado do usuário é justamente remover dados de teste que não devem persistir. Os contadores não são armazenados separadamente: são sempre recalculados a partir das tentativas (`packages/domain/src/index.ts:progress`/`result`), então a reconciliação de sincronização é suficiente para "zerá-los" — não há uma tabela de contadores agregados para redefinir.
 - **Motivo da regra:** permitir que o administrador limpe tentativas geradas durante testes manuais, sem exigir acesso direto ao banco de produção, e garantir que essa limpeza se reflita de fato na experiência do usuário (e não apenas no banco), já que o app é offline-first e mantém cópia local das tentativas.
 
+### RN-AUTH-005 — Criação, edição e exclusão de questões pelo administrador
+
+- **Tela:** T-06
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("na area administrativa, crie a possibilidade de incluir, excluir e editar uma pergunta")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Admin clica em "Nova pergunta" na aba "Banco de questões" | Abre o mesmo modal de edição, em branco, com concurso/matéria pré-selecionados pela primeira regra de edital disponível; campos "Concurso" e "ID externo" ficam editáveis (travados ao editar uma questão existente) | `apps/web/app/admin/page.tsx` (`blankQuestion`) | confirmada |
+| Admin salva uma questão (nova ou edição) | Sempre cria uma nova `QuestionVersion` em `RASCUNHO` vinculada ao `QuestionBank` (criado via upsert por concurso+ID externo, se ainda não existir); nunca faz `UPDATE` em uma versão já existente — preserva o histórico de versões já usado pelo fluxo de importação/revisão/publicação | `apps/api/src/admin.ts` (`POST /admin/questions`, reaproveitada sem mudança de contrato) | confirmada |
+| Admin salva uma questão "nova" cujo concurso+ID externo já existe no banco | Vira uma nova versão da questão existente (upsert), não um registro duplicado — mesmo comportamento já usado pela importação em lote | `apps/api/src/admin.ts:upsertQuestionBank` | confirmada |
+| Admin aciona "Excluir definitivamente" ao editar uma questão | Após confirmação (`confirm()` com aviso de irreversibilidade), remove fisicamente o `QuestionBank` e todo o seu histórico de `QuestionVersion` (hard delete, distinto do "Arquivar" que é soft-delete via status `ARQUIVADA`); grava `AuditLog` (`QUESTION_DELETE`) com o `externalId` e a quantidade de versões removidas | `apps/api/src/admin.ts` (`DELETE /admin/questions/:id`) | confirmada |
+| Questão excluída já fazia parte de um `ContentPackage` publicado anteriormente | Pacotes já publicados **não são afetados** — `ContentPackage.content` é um snapshot JSON independente gravado no momento da publicação, sem referência viva ao `QuestionBank`/`QuestionVersion` | `apps/api/src/content.ts:publishPackage` | confirmada |
+
+- **Caso não previsto:** não existe conceito de "dono" de questão — qualquer `ADMIN` pode criar, editar ou excluir qualquer questão (mesmo padrão de autorização já usado em todas as demais rotas de `admin.ts`, sem escopo por criador).
+- **Motivo da regra:** antes desta tarefa, o painel só permitia editar metadados pontuais de uma questão existente (criando nova versão) e arquivar (soft-delete); não havia forma de criar uma questão do zero pela interface nem de removê-la definitivamente (ex.: questão duplicada ou com erro grave de digitação no "ID externo", que o fluxo de versionamento não corrige).
+
 ### RN-STUDY-001 — Restrição de modo por papel
 
 - **Tela:** T-02
@@ -366,13 +384,14 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 | RN-AUTH-002 | `apps/api/src/auth.ts:upsertUser`, `BOOTSTRAP_ADMIN_EMAIL` | `apps/api/src/auth.test.ts` | 2026-12-22 |
 | RN-AUTH-003 | `apps/api/src/admin.ts` (`PATCH /admin/users/:id`) | sem teste automatizado dedicado nesta tarefa (dívida registrada em `docs/Progresso.md`) | — |
 | RN-AUTH-004 | `apps/api/src/admin.ts` (`GET/DELETE /admin/users/:id/attempts`), `apps/web/app/admin/page.tsx` | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
+| RN-AUTH-005 | `apps/api/src/admin.ts` (`POST /admin/questions`, `DELETE /admin/questions/:id`), `apps/web/app/admin/page.tsx` (`blankQuestion`, modal) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-STUDY-001 | `apps/api/src/sync.ts:processEvent`, `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | `apps/api/src/database.integration.ts` (requer MySQL real; não executado nesta sessão) | — |
 | RN-STUDY-002 | `apps/web/app/page.tsx:begin`, `packages/domain/src/index.ts:selectQuestions` | `packages/domain/src/domain.test.ts` (cobre sorteio geral, não o atalho de UI) | 2026-12-22 |
 | RN-STUDY-003 | `apps/web/app/page.tsx` (tela `study`, ramo `DEMO`), `packages/domain/src/index.ts:selectQuestions`, `apps/api/src/sync.ts:processEvent` | `packages/domain/src/domain.test.ts` ("seed não pode iniciar simulado completo"); validação do servidor sem teste automatizado dedicado (requer MySQL real, dívida registrada em `docs/Progresso.md`) | 2026-12-22 |
 | RN-STUDY-004 | `apps/web/app/page.tsx` (tela `result`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-STUDY-005 | `apps/web/app/page.tsx` (tela `profile`), `apps/mobile/app/index.tsx` (tela `profile`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 
-Regra `confirmada` sem teste é dívida técnica — registrada em `docs/Progresso.md` (RN-AUTH-003, RN-AUTH-004, RN-STUDY-004, RN-STUDY-005 ainda sem teste automatizado).
+Regra `confirmada` sem teste é dívida técnica — registrada em `docs/Progresso.md` (RN-AUTH-003, RN-AUTH-004, RN-AUTH-005, RN-STUDY-004, RN-STUDY-005 ainda sem teste automatizado).
 
 ---
 
@@ -402,3 +421,4 @@ Nenhum conflito identificado nesta tarefa entre código e regra de negócio docu
 | 2026-12-22 | RN-AUTH-004 | criada | Pedido explícito do usuário: excluir tentativas de teste por usuário, com visualização por usuário e exclusão individual ou total | — |
 | 2026-12-22 | RN-AUTH-004 | alterada (nova condição de sincronização) | Pedido explícito do usuário: "ao excluir as tentativas, deve zerar todos os contadores do usuario" — como o app é offline-first (cópia local das tentativas), a exclusão no servidor sozinha não bastava; `GET /sync` passou a expor o conjunto completo de ids de tentativas do usuário para o cliente reconciliar (podar) o estado local | — |
 | 2026-12-22 | RN-STUDY-003 | corrigida (bug de regressão, sem mudança de texto da regra) | Usuário relatou "Demonstração Inválida" em vermelho no mobile. Causa raiz: ao implementar RN-STUDY-003 (modo `DEMO` sorteando de todo o banco publicado, não só de questões marcadas `demo`), `packages/domain/src/index.ts:selectQuestions` foi atualizado, mas a validação do servidor em `apps/api/src/sync.ts:processEvent` manteve a checagem antiga exigindo `q.demo===true` em todas as questões sorteadas — como nenhum dos lotes importados posteriormente usa `demonstracao:"SIM"`, toda tentativa `DEMO` real passou a ser rejeitada. Corrigido para validar apenas a contagem (`questionIds.length<=10`), igual à regra já confirmada | — |
+| 2026-12-22 | RN-AUTH-005 | criada | Pedido explícito do usuário: "na area administrativa, crie a possibilidade de incluir, excluir e editar uma pergunta" — nova rota `DELETE /admin/questions/:id` (hard delete), botão "Nova pergunta" reaproveitando o modal/rota de edição já existente (`POST /admin/questions`, sempre cria nova versão) | `.claude/plans/PamellaApp-2026-12-22-21-31-admin-crud-perguntas.md` |

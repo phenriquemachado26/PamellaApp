@@ -71,6 +71,7 @@ Todas as rotas abaixo chamam `auth(req,true)`; sem MFA (removido em 2026-12-22, 
 | `POST /v1/admin/questions/:id/review` | Transição de status para `REVISADA`; grava `AuditLog` (`QUESTION_REVISADA`). |
 | `POST /v1/admin/questions/:id/publish` | Transição de status para `PUBLICADA`; grava `AuditLog` (`QUESTION_PUBLICADA`). |
 | `POST /v1/admin/questions/:id/archive` | Transição de status para `ARQUIVADA`; grava `AuditLog` (`QUESTION_ARQUIVADA`). |
+| `DELETE /v1/admin/questions/:id` | **Novo (2026-12-22).** Exclusão física (hard delete) de uma questão e de todo o seu histórico de versões (`QuestionVersion`), distinta do arquivamento (soft-delete por status). 404 se o `QuestionBank` não existir; grava `AuditLog` (`QUESTION_DELETE`) com `externalId` e quantidade de versões excluídas. Não afeta `ContentPackage` já publicados (snapshot independente em JSON). |
 | `GET /v1/admin/imports/template` | Baixa modelo XLSX de importação. |
 | `GET /v1/admin/questions/export` | Exporta todas as questões vigentes em XLSX. |
 | `POST /v1/admin/imports` | Recebe arquivo (`.xlsx`/`.csv`/`.json`, multipart) e cria `ImportBatch` com preview de validação (`NEW`/`CHANGED`/`UNCHANGED`/`INVALID`). |
@@ -86,10 +87,11 @@ Todas as rotas abaixo chamam `auth(req,true)`; sem MFA (removido em 2026-12-22, 
 
 ## Compatibilidade
 
-Nenhuma rota existente teve payload, método ou código HTTP alterado nesta tarefa — apenas três
-rotas novas foram adicionadas (seção Administração acima). A rota `POST /v1/auth/mfa` existiu
-anteriormente e foi removida em 2026-12-22 junto com o requisito de MFA para administração (ver
-`docs/Auth.md`, seção Histórico).
+Nenhuma rota existente teve payload, método ou código HTTP alterado nesta tarefa — apenas uma rota
+nova foi adicionada (`DELETE /v1/admin/questions/:id`, seção Administração acima). `POST
+/v1/admin/questions` (criação de rascunho) já existia e passou a ser reaproveitada pelo admin tanto
+para criar questão nova quanto para editar uma existente (sempre cria nova versão; nunca faz UPDATE
+in-place), sem mudança de contrato.
 
 ## Histórico
 
@@ -99,3 +101,6 @@ anteriormente e foi removida em 2026-12-22 junto com o requisito de MFA para adm
 - 2026-12-22: `GET /v1/sync` passou a retornar `attemptIds` (lista completa de ids de tentativas do
   usuário), para que a exclusão administrativa de tentativas se reflita nos contadores locais do
   app (offline-first) na próxima sincronização, não só no banco.
+- 2026-12-22: nova rota `DELETE /v1/admin/questions/:id` (exclusão física de questão + histórico de
+  versões), a pedido do usuário ("crie a possibilidade de incluir, excluir e editar uma pergunta").
+  Segue o mesmo padrão de transação + `AuditLog` já usado pelas rotas de exclusão de tentativas.

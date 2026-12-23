@@ -64,6 +64,16 @@ export async function adminRoutes(app:FastifyInstance){
  app.post('/admin/questions/:id/review',req=>transition(req,'REVISADA'));
  app.post('/admin/questions/:id/publish',req=>transition(req,'PUBLICADA'));
  app.post('/admin/questions/:id/archive',req=>transition(req,'ARQUIVADA'));
+ app.delete('/admin/questions/:id',async req=>{
+ const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);
+ return withTransaction(async cx=>{
+ const [[root]]=await cx.query<RowDataPacket[]>('SELECT id,externalId FROM QuestionBank WHERE id=?',[id]);if(!root)throw fail(404,'Questão não encontrada.');
+ const [versions]=await cx.query<ResultSetHeader>('DELETE FROM QuestionVersion WHERE questionId=?',[id]);
+ await cx.query('DELETE FROM QuestionBank WHERE id=?',[id]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_DELETE',id,JSON.stringify({externalId:root.externalId,versionsDeleted:versions.affectedRows})]);
+ return {ok:true};
+ });
+ });
  app.get('/admin/imports/template',async(req,reply)=>{await auth(req,true);const {rules}=await catalog();const b=await makeXlsx(demoQuestions.slice(0,1).map(exportRow),[...rules.values()]);return reply.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('Content-Disposition','attachment; filename="modelo-pamellaapp.xlsx"').send(b);});
  app.get('/admin/questions/export',async(req,reply)=>{await auth(req,true);const {existing,rules}=await catalog();return reply.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('Content-Disposition','attachment; filename="questoes-pamellaapp.xlsx"').send(await makeXlsx([...existing.values()].map(exportRow),[...rules.values()]));});
  app.post('/admin/imports',async req=>{
