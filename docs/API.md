@@ -73,6 +73,8 @@ Todas as rotas abaixo chamam `auth(req,true)`; sem MFA (removido em 2026-12-22, 
 | ~~`POST /v1/admin/questions/:id/publish`~~ | **Removida (2026-12-23).** Idem — ver `POST /v1/admin/questions/:id/status`. |
 | ~~`POST /v1/admin/questions/:id/archive`~~ | **Removida (2026-12-23).** Idem — "arquivar" (soft-delete por status `ARQUIVADA`) foi substituído por tornar a questão `INATIVA` via `POST /v1/admin/questions/:id/status`. |
 | `DELETE /v1/admin/questions/:id` | Exclusão física (hard delete) de uma questão e de todo o seu histórico de versões (`QuestionVersion`), distinta de tornar `INATIVA` (reversível, não remove histórico). 404 se o `QuestionBank` não existir; grava `AuditLog` (`QUESTION_DELETE`) com `externalId` e quantidade de versões excluídas. Não afeta `ContentPackage` já publicados (snapshot independente em JSON). |
+| `POST /v1/admin/questions/bulk-status` | **Novo (2026-12-23).** Body `{ids:string[] (1–1000), status:'PUBLICADA'\|'INATIVA'}`; aplica a mesma lógica de `POST /v1/admin/questions/:id/status` a todos os ids numa única transação no servidor (um `AuditLog` por id válido); ids inexistentes são ignorados silenciosamente, não abortam a transação. Resposta: `{updated:number}`. |
+| `POST /v1/admin/questions/bulk-delete` | **Novo (2026-12-23).** Body `{ids:string[] (1–1000)}`; aplica a mesma lógica de `DELETE /v1/admin/questions/:id` a todos os ids numa única transação no servidor (um `AuditLog` por id válido); ids inexistentes são ignorados silenciosamente. Resposta: `{deleted:number}`. **Motivo:** o painel administrativo chamava a rota de item único em loop pelo cliente, uma requisição HTTP por id selecionado; com `@fastify/rate-limit` (`max:120`/minuto por IP, global), selecionar mais de ~120 questões para ação em lote estourava o limite no meio do loop, interrompendo a exclusão/alternância de status silenciosamente a partir desse ponto (sem rollback do que já tinha sido processado, mas também sem terminar o lote) — substituído por uma única requisição que processa tudo numa única transação no servidor. |
 | `GET /v1/admin/imports/template` | Baixa modelo XLSX de importação; lista suspensa da coluna `status` agora só oferece `PUBLICADA`/`INATIVA` (**alterado 2026-12-23**). |
 | `GET /v1/admin/questions/export` | Exporta todas as questões vigentes em XLSX. |
 | `POST /v1/admin/imports` | Recebe arquivo (`.xlsx`/`.csv`/`.json`, multipart) e cria `ImportBatch` com preview de validação (`NEW`/`CHANGED`/`UNCHANGED`/`INVALID`); validação da coluna `status` agora só aceita `PUBLICADA`/`INATIVA` (**alterado 2026-12-23**). |
@@ -119,3 +121,7 @@ migração para leitura; a normalização do status antigo em produção é um s
 - 2026-12-23: `POST /v1/admin/contests` (já existente desde antes, sem UI) passa a ser efetivamente
   exposta e usada pela nova aba "Concursos" do painel administrativo — sem mudança de contrato da
   própria rota.
+- 2026-12-23: novas rotas `POST /v1/admin/questions/bulk-status` e `POST /v1/admin/questions/bulk-delete`,
+  para substituir o loop client-side (uma requisição HTTP por id) que estourava o rate limit global
+  (`max:120`/min) ao selecionar muitas questões — bug relatado pelo próprio usuário em produção
+  ("Rate limit exceeded"), com perda silenciosa de parte (ou toda) a ação em lote pretendida.

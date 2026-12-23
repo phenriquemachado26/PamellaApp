@@ -61,6 +61,36 @@ export async function adminRoutes(app:FastifyInstance){
  return q;
  });
  });
+ app.post('/admin/questions/bulk-status',async req=>{
+ const s=await auth(req,true);
+ const {ids,status}=z.object({ids:z.array(z.string()).min(1).max(1000),status:z.enum(['PUBLICADA','INATIVA'])}).parse(req.body);
+ return withTransaction(async cx=>{
+ let updated=0;
+ for(const id of ids){
+ const [[v]]=await cx.query<RowDataPacket[]>('SELECT * FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[id]);if(!v)continue;
+ const newId=randomUUID(),q=Question.parse({...v.data,versionId:newId,status});
+ await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[newId,id,v.version+1,v.subjectCode,status,JSON.stringify(q),s.userId]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_'+status,newId,JSON.stringify({questionId:id})]);
+ updated++;
+ }
+ return {updated};
+ });
+ });
+ app.post('/admin/questions/bulk-delete',async req=>{
+ const s=await auth(req,true);
+ const {ids}=z.object({ids:z.array(z.string()).min(1).max(1000)}).parse(req.body);
+ return withTransaction(async cx=>{
+ let deleted=0;
+ for(const id of ids){
+ const [[root]]=await cx.query<RowDataPacket[]>('SELECT id,externalId FROM QuestionBank WHERE id=?',[id]);if(!root)continue;
+ const [versions]=await cx.query<ResultSetHeader>('DELETE FROM QuestionVersion WHERE questionId=?',[id]);
+ await cx.query('DELETE FROM QuestionBank WHERE id=?',[id]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_DELETE',id,JSON.stringify({externalId:root.externalId,versionsDeleted:versions.affectedRows})]);
+ deleted++;
+ }
+ return {deleted};
+ });
+ });
  app.delete('/admin/questions/:id',async req=>{
  const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);
  return withTransaction(async cx=>{
