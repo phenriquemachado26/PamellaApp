@@ -1,3 +1,4 @@
+import {Letter} from '@pamella/contracts';
 import test,{after} from 'node:test';import assert from 'node:assert/strict';import {randomUUID} from 'node:crypto';import {pool} from './db.ts';import {processEvent} from './sync.ts';import {Content} from '@pamella/contracts';import {startAttempt} from '@pamella/domain';import type {RowDataPacket} from 'mysql2/promise';
 after(async()=>{await pool.end()});
 test('MySQL: a mesma tentativa/evento é persistida uma única vez',async()=>{
@@ -12,7 +13,7 @@ test('MySQL: a mesma tentativa/evento é persistida uma única vez',async()=>{
  const [[countRow]]=await pool.query<RowDataPacket[]>('SELECT COUNT(*) as c FROM AttemptRecord WHERE userId=?',[id]);assert.equal(countRow.c,1);
  const [[eventCountRow]]=await pool.query<RowDataPacket[]>('SELECT COUNT(*) as c FROM SyncEvent WHERE userId=?',[id]);assert.equal(eventCountRow.c,1);
  const q=p.questions.find(q=>q.versionId===attempt.questionIds[0])!;
- await processEvent(id,'ADMIN',{type:'answer',eventId:randomUUID(),attemptId:attempt.id,questionId:q.versionId,answer:{selected:q.correct,confirmed:true,review:false},at:Date.now()});
+ await processEvent(id,'ADMIN',{type:'answer',eventId:randomUUID(),attemptId:attempt.id,questionId:q.versionId,answer:{selected:Letter.parse(q.correct),confirmed:true,review:false},at:Date.now()});
  await processEvent(id,'ADMIN',{type:'finish',eventId:randomUUID(),attemptId:attempt.id,at:Date.now(),clockWarning:false});
  const [[rec]]=await pool.query<RowDataPacket[]>('SELECT * FROM AttemptRecord WHERE id=?',[attempt.id]);
  assert.ok(rec.finishedAt);assert.equal((rec.score as {correct:number}).correct,1);

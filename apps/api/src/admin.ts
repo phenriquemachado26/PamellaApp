@@ -55,6 +55,7 @@ export async function adminRoutes(app:FastifyInstance){
  const {status}=z.object({status:z.enum(['PUBLICADA','INATIVA'])}).parse(req.body);
  return withTransaction(async cx=>{
  const [[v]]=await cx.query<RowDataPacket[]>('SELECT * FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[id]);if(!v)throw Error('QuestionVersion não encontrada.');
+ if(status==='PUBLICADA'&&v.data.correct==='N')throw fail(400,'Questão anulada sem gabarito válido.');
  const newId=randomUUID(),q=Question.parse({...v.data,versionId:newId,status});
  await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[newId,id,v.version+1,v.subjectCode,status,JSON.stringify(q),s.userId]);
  await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_'+status,newId,JSON.stringify({questionId:id})]);
@@ -68,6 +69,7 @@ export async function adminRoutes(app:FastifyInstance){
  let updated=0;
  for(const id of ids){
  const [[v]]=await cx.query<RowDataPacket[]>('SELECT * FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[id]);if(!v)continue;
+ if(status==='PUBLICADA'&&v.data.correct==='N')continue;
  const newId=randomUUID(),q=Question.parse({...v.data,versionId:newId,status});
  await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[newId,id,v.version+1,v.subjectCode,status,JSON.stringify(q),s.userId]);
  await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_'+status,newId,JSON.stringify({questionId:id})]);

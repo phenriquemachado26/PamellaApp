@@ -14,7 +14,7 @@ export async function parseImport(name:string,bytes:Buffer):Promise<Row[]>{
  if(!rows.length||rows.length>10000)throw Error('Arquivo deve conter de 1 a 10.000 questões.');return rows;
 }
 const strip=(v:unknown)=>typeof v==='string'?v.trim():typeof v==='number'?String(v):'';
-export const comparable=(q:Q)=>JSON.stringify({...q,id:'',versionId:'',status:'PUBLICADA'});
+export const comparable=(q:Q)=>JSON.stringify({...q,id:'',versionId:''});
 export function validateRows(rows:Row[],rules:Map<string,Rule>,existing:Map<string,Q>):Preview[]{
  const seen=new Set<string>(),statements=new Set([...existing.values()].map(q=>q.statement.toLowerCase().trim()));
  return rows.map((r,i)=>{const s=(k:string)=>strip(r[k]),externalId=s('id_externo'),contestCode=s('concurso_codigo'),subjectCode=s('disciplina_codigo'),key=contestCode+'|'+externalId,old=existing.get(key),errors:string[]=[],warnings:string[]=[];
@@ -25,7 +25,9 @@ export function validateRows(rows:Row[],rules:Map<string,Rule>,existing:Map<stri
  if(!['SIM','NAO'].includes(s('demonstracao')))errors.push('demonstracao: SIM ou NAO');
  if(!['PUBLICADA','INATIVA'].includes(s('status')))errors.push('status inválido');
  if(importColumns.some(k=>/<\s*(script|iframe|object|embed|svg)\b|javascript:/i.test(s(k))))errors.push('Conteúdo executável não permitido.');
- const parsed=Question.safeParse({id:old?.id??randomUUID(),versionId:randomUUID(),externalId,contestCode,subjectCode,topic:s('assunto'),statement:s('enunciado'),alternatives:['a','b','c','d'].map(l=>s('alternativa_'+l)),correct:s('correta'),explanation:s('explicacao'),source:s('fonte'),difficulty:s('dificuldade')||'MEDIA',demo:s('demonstracao')==='SIM',annulled:false,status:s('status')});
+ const parsed=Question.safeParse({id:old?.id??randomUUID(),versionId:randomUUID(),externalId,contestCode,subjectCode,topic:s('assunto'),statement:s('enunciado'),alternatives:['a','b','c','d'].map(l=>s('alternativa_'+l)),correct:s('correta'),explanation:s('explicacao'),source:s('fonte'),difficulty:s('dificuldade')||'MEDIA',demo:s('demonstracao')==='SIM',annulled:r.anulada===true||s('correta')==='N',status:s('status'),
+ support:r.apoio,illustration:r.ilustracao,original:r.original,
+ exam:r.ano===undefined?undefined:{year:r.ano,board:r.banca,number:r.numero,page:r.pagina,keyPage:r.pagina_gabarito}});
  if(!parsed.success)errors.push(...parsed.error.issues.map(e=>e.path.join('.')+': '+e.message));
  if(errors.length||!parsed.success)return {row:i+2,externalId,status:'INVALID',errors,warnings};
  const q=parsed.data;const same=old&&comparable(q)===comparable(old);const normalized=q.statement.toLowerCase().trim();if(!same&&statements.has(normalized))warnings.push('Enunciado semelhante a outra questão.');statements.add(normalized);

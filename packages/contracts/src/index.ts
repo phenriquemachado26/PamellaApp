@@ -9,7 +9,15 @@ export const Rule = z.object({ contestCode:z.string(), name:z.string(), version:
   if (r.subjects.some(s=>s.minCents>s.count*s.pointsCents)) c.addIssue({code:'custom',message:'Nota mínima inválida'});
 });
 export type Rule = z.infer<typeof Rule>;
-export const Question = z.object({id:z.string().min(1),versionId:z.string().min(1),externalId:z.string().min(1),contestCode:z.string(),subjectCode:z.string(),topic:z.string(),statement:z.string().trim().min(1).max(10000),alternatives:z.tuple([z.string().trim().min(1).max(4000),z.string().trim().min(1).max(4000),z.string().trim().min(1).max(4000),z.string().trim().min(1).max(4000)]),correct:Letter,explanation:z.string().trim().min(1).max(10000),source:z.string().trim().min(1).max(3000),difficulty:z.enum(['FACIL','MEDIA','DIFICIL']),demo:z.boolean(),annulled:z.boolean().default(false),status:z.enum(['PUBLICADA','INATIVA']).default('PUBLICADA')}).superRefine((q,c)=>{
+const ExamImage=z.object({
+ png:z.string().min(32).max(350000).regex(/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/),
+ width:z.number().int().positive().max(4096),height:z.number().int().positive().max(4096)
+});
+export const Question = z.object({id:z.string().min(1),versionId:z.string().min(1),externalId:z.string().min(1),contestCode:z.string(),subjectCode:z.string(),topic:z.string(),statement:z.string().trim().min(1).max(10000),alternatives:z.tuple([z.string().trim().min(1).max(4000),z.string().trim().min(1).max(4000),z.string().trim().min(1).max(4000),z.string().trim().min(1).max(4000)]),correct:z.union([Letter,z.literal('N')]),
+ support:z.string().max(15000).optional(),illustration:ExamImage.optional(),original:ExamImage.optional(),
+ exam:z.object({year:z.number().int(),board:z.string().max(80),number:z.number().int().positive(),page:z.number().int().positive(),keyPage:z.number().int().positive()}).optional(),
+ explanation:z.string().trim().min(1).max(10000),source:z.string().trim().min(1).max(3000),difficulty:z.enum(['FACIL','MEDIA','DIFICIL']),demo:z.boolean(),annulled:z.boolean().default(false),status:z.enum(['PUBLICADA','INATIVA']).default('PUBLICADA')}).superRefine((q,c)=>{
+  if(q.correct==='N'&&(!q.annulled||q.status!=='INATIVA'))c.addIssue({code:'custom',path:['correct'],message:'Gabarito N exige questão anulada e inativa.'});
   if(new Set(q.alternatives.map(x=>x.normalize('NFKC').trim().toLowerCase())).size!==4)c.addIssue({code:'custom',path:['alternatives'],message:'As quatro alternativas devem ser distintas'});
 });
 export type Question = z.infer<typeof Question>;
