@@ -1,4 +1,4 @@
-import type {FastifyInstance} from 'fastify';import {z} from 'zod';import {Question,Rule,type Question as Q} from '@pamella/contracts';import {demoQuestions} from '@pamella/test-fixtures';import {randomUUID} from 'node:crypto';import {pool,withTransaction} from './db.ts';import {auth,fail} from './auth.ts';import {publishPackage,sha} from './content.ts';import {parseImport,validateRows,makeXlsx,exportRow,type Preview} from './importer.ts';import type {RowDataPacket,ResultSetHeader,PoolConnection} from 'mysql2/promise';
+import type {FastifyInstance} from 'fastify';import {z} from 'zod';import {Question,Rule,type Question as Q} from '@pamella/contracts';import {demoQuestions} from '@pamella/test-fixtures';import {randomUUID} from 'node:crypto';import {pool,withTransaction} from './db.ts';import {auth,fail} from './auth.ts';import {publishPackage,pendingPublish,sha} from './content.ts';import {parseImport,validateRows,makeXlsx,exportRow,type Preview} from './importer.ts';import type {RowDataPacket,ResultSetHeader,PoolConnection} from 'mysql2/promise';
 interface ContestRow extends RowDataPacket{id:string;code:string;name:string;institution:string;board:string;status:string}
 interface ContestVersionRow extends RowDataPacket{id:string;contestId:string;version:string;rule:unknown;createdAt:Date}
 interface QuestionBankRow extends RowDataPacket{id:string;contestId:string;externalId:string}
@@ -23,7 +23,7 @@ async function upsertQuestionBank(cx:PoolConnection,contestId:string,externalId:
 }
 export async function adminRoutes(app:FastifyInstance){
  app.get('/admin/dashboard',async req=>{await auth(req,true);const {rules,existing}=await catalog();const [[userCountRow]]=await pool.query<RowDataPacket[]>('SELECT COUNT(*) as c FROM User WHERE status=?',['ACTIVE']);const [imports]=await pool.query<RowDataPacket[]>('SELECT id,summary,status,createdAt FROM ImportBatch ORDER BY createdAt DESC LIMIT 10');return {users:userCountRow.c,questions:[...existing.values()],rules:[...rules.values()],imports};});
- app.get('/admin/contests',async req=>{await auth(req,true);return (await catalog()).contests;});
+ app.get('/admin/contests',async req=>{await auth(req,true);const {contests}=await catalog();return Promise.all(contests.map(async c=>({...c,pendingPublish:await pendingPublish(c.id)})));});
  app.post('/admin/contests',async req=>{
  const s=await auth(req,true);const v=z.object({institution:z.string().min(1),board:z.string().min(1),rule:Rule}).parse(req.body);
  return withTransaction(async cx=>{

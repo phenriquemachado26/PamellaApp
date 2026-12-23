@@ -64,7 +64,7 @@ Todas as rotas abaixo chamam `auth(req,true)`; sem MFA (removido em 2026-12-22, 
 | Rota | Descrição |
 | --- | --- |
 | `GET /v1/admin/dashboard` | Resumo: usuários ativos, questões, regras por concurso, últimas 10 importações. |
-| `GET /v1/admin/contests` | Lista de concursos com versões de edital. |
+| `GET /v1/admin/contests` | Lista de concursos com versões de edital. Cada item ganha `pendingPublish:boolean` (**novo, 2026-12-23**) — `true` quando o conjunto de questões `PUBLICADA` atual (ou a regra de edital vigente) difere do último `ContentPackage` gerado para esse concurso, isto é, há mudança ainda não aplicada aos estudantes. |
 | `POST /v1/admin/contests` | Cria nova versão de edital (`ContestVersion`) para um concurso (upsert de `Contest` por `code`); grava `AuditLog` (`CONTEST_VERSION`). **Já existia antes (2026-12-22), sem UI; a partir de 2026-12-23 é efetivamente exposta/usada pela aba "Concursos" do admin** (ver `docs/Frontend.md`). |
 | `GET /v1/admin/questions` | Lista questões com busca e paginação (`search`,`status`,`page`); `status` agora só aceita `PUBLICADA`/`INATIVA` (**alterado 2026-12-23**, antes aceitava os 4 valores do modelo anterior). |
 | `POST /v1/admin/questions` | Cria uma nova `QuestionVersion` (nova questão ou nova versão de uma existente) com o `status` (`PUBLICADA`/`INATIVA`) enviado no corpo da requisição; grava `AuditLog` (`QUESTION_SAVE`). **Alterado (2026-12-23):** antes sempre fixava `status:'RASCUNHO'` (`AuditLog` `QUESTION_DRAFT`), ignorando qualquer status enviado. |
@@ -125,3 +125,7 @@ migração para leitura; a normalização do status antigo em produção é um s
   para substituir o loop client-side (uma requisição HTTP por id) que estourava o rate limit global
   (`max:120`/min) ao selecionar muitas questões — bug relatado pelo próprio usuário em produção
   ("Rate limit exceeded"), com perda silenciosa de parte (ou toda) a ação em lote pretendida.
+- 2026-12-23: `GET /v1/admin/contests` passa a incluir `pendingPublish` por concurso, a pedido do
+  usuário, para lembrar o admin de gerar um novo pacote sempre que o banco de questões (ou a regra do
+  concurso) mudar — sem automatizar a geração em si, que continua exigindo o clique manual em "Gerar
+  novo pacote" (decisão explícita do usuário, mantendo RN-AUTH-005 como já estava).
