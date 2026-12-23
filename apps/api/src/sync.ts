@@ -11,7 +11,7 @@ export async function processEvent(userId:string,role:string,e:SyncEvent){
  const p=Content.parse(JSON.parse(packageRow.content));const available=new Set(p.questions.filter(q=>q.status==='PUBLICADA'&&!q.annulled).map(q=>q.versionId));if(new Set(a.questionIds).size!==a.questionIds.length||a.questionIds.some(id=>!available.has(id))||Object.keys(a.answers).length||a.finishedAt!==null)throw fail(400,'Seleção inválida.');
  if(a.startedAt>Date.now()+60000||a.startedAt<Date.now()-31*86400000)throw fail(400,'Horário da tentativa inválido.');
  if(a.mode==='SIMULADO'&&(coverage(p).some(s=>s.missing)||a.questionIds.length!==p.rule.subjects.reduce((n,s)=>n+s.count,0)||p.rule.subjects.some(s=>a.questionIds.filter(id=>p.questions.find(q=>q.versionId===id)?.subjectCode===s.code).length!==s.count)))throw fail(400,'Composição de prova inválida.');
- if(a.mode==='DEMO'&&(a.questionIds.length>10||a.questionIds.some(id=>!p.questions.find(q=>q.versionId===id)?.demo)))throw fail(400,'Demonstração inválida.');
+ if(a.mode==='DEMO'&&a.questionIds.length>10)throw fail(400,'Demonstração inválida.');
  const deadlineAt=a.mode==='SIMULADO'?a.startedAt+p.rule.durationSeconds*1000:a.mode==='DEMO'?a.startedAt+2100000:null;
  await cx.query('INSERT INTO AttemptRecord (id,userId,packageId,deviceId,snapshot,updatedAt) VALUES (?,?,?,?,?,NOW(3))',[a.id,userId,p.id,a.deviceId,JSON.stringify({...a,rule:p.rule,deadlineAt})]);
  }else if(e.type==='answer'||e.type==='finish'){
