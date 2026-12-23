@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "node --import tsx --env-file-if-exists=.env src/migrate.ts",
     "db:seed": "node --import tsx --env-file-if-exists=.env src/seed.ts",
-    "db:import": "node --import tsx --env-file-if-exists=.env src/import-commit.ts"
+    "db:import": "node --import tsx --env-file-if-exists=.env src/import-commit.ts",
+    "db:migrate-question-status": "node --import tsx --env-file-if-exists=.env src/migrate-question-status.ts",
+    "db:strip-finished-attempts": "node --import tsx --env-file-if-exists=.env src/strip-finished-attempts.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",

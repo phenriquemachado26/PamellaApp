@@ -34,14 +34,14 @@ Gere para download um arquivo .json em UTF-8 com uma lista de objetos. Se não p
     "explicacao": "Faltaram 80 × 15 ÷ 100 = 12 alunos. Compareceram 80 − 12 = 68, alternativa C. A indica as faltas. B subtrai 15 alunos em vez de 15%. D soma os ausentes ao total.",
     "fonte": "Autoral. Exemplo de formato com cálculo demonstrado no enunciado e na resolução.",
     "dificuldade": "FACIL",
-    "status": "RASCUNHO",
+    "status": "PUBLICADA",
     "demonstracao": "NAO"
   }
 ]
 
 Monte id_externo com CFS2027, disciplina, tema abreviado sem acentos, lote e sequência de três dígitos. Separe com hífens e limite a 128 caracteres. Use identificadores únicos. Para um novo lote do mesmo tema, aumente o número do lote. Preserve o ID somente quando eu pedir alteração de uma questão anterior.
 
-Use correta igual a A, B, C ou D. Use dificuldade igual a FACIL, MEDIA ou DIFICIL. Mantenha status RASCUNHO e demonstracao NAO. Todos os valores devem ser textos não vazios. Limite enunciado e explicacao a 10.000 caracteres cada, cada alternativa a 4.000 e fonte a 3.000. Não use HTML, comentários ou vírgulas finais.
+Use correta igual a A, B, C ou D. Use dificuldade igual a FACIL, MEDIA ou DIFICIL. Mantenha status PUBLICADA e demonstracao NAO. Todos os valores devem ser textos não vazios. Limite enunciado e explicacao a 10.000 caracteres cada, cada alternativa a 4.000 e fonte a 3.000. Não use HTML, comentários ou vírgulas finais.
 
 4. Revise antes de entregar
 Resolva novamente cada questão, confira a letra depois de ordenar as alternativas e valide a sintaxe do JSON. Confirme a quantidade e os códigos. Se alguma questão não puder ser comprovada, substitua-a ou entregue menos itens e informe o motivo. Fora do arquivo, resuma quantas são de provas anteriores, adaptadas e autorais. Indique o próximo número de lote.

@@ -1,4 +1,4 @@
-import type {FastifyInstance,FastifyRequest} from 'fastify';import {z} from 'zod';import {Question,Rule,type Question as Q} from '@pamella/contracts';import {demoQuestions} from '@pamella/test-fixtures';import {randomUUID} from 'node:crypto';import {pool,withTransaction} from './db.ts';import {auth,fail} from './auth.ts';import {publishPackage,sha} from './content.ts';import {parseImport,validateRows,makeXlsx,exportRow,type Preview} from './importer.ts';import type {RowDataPacket,ResultSetHeader,PoolConnection} from 'mysql2/promise';
+import type {FastifyInstance} from 'fastify';import {z} from 'zod';import {Question,Rule,type Question as Q} from '@pamella/contracts';import {demoQuestions} from '@pamella/test-fixtures';import {randomUUID} from 'node:crypto';import {pool,withTransaction} from './db.ts';import {auth,fail} from './auth.ts';import {publishPackage,sha} from './content.ts';import {parseImport,validateRows,makeXlsx,exportRow,type Preview} from './importer.ts';import type {RowDataPacket,ResultSetHeader,PoolConnection} from 'mysql2/promise';
 interface ContestRow extends RowDataPacket{id:string;code:string;name:string;institution:string;board:string;status:string}
 interface ContestVersionRow extends RowDataPacket{id:string;contestId:string;version:string;rule:unknown;createdAt:Date}
 interface QuestionBankRow extends RowDataPacket{id:string;contestId:string;externalId:string}
@@ -38,32 +38,29 @@ export async function adminRoutes(app:FastifyInstance){
  });
  app.get('/admin/questions',async req=>{await auth(req,true);const q=z.object({search:z.string().default(''),status:z.string().optional(),page:z.coerce.number().int().min(1).default(1)}).parse(req.query);const all=[...(await catalog()).existing.values()].filter(x=>(!q.status||x.status===q.status)&&(x.statement+' '+x.externalId+' '+x.topic).toLowerCase().includes(q.search.toLowerCase()));return {total:all.length,items:all.slice((q.page-1)*50,q.page*50)};});
  app.post('/admin/questions',async req=>{
- const s=await auth(req,true);const q=Question.parse({...req.body as object,status:'RASCUNHO'});
+ const s=await auth(req,true);const q=Question.parse(req.body as object);
  const [[c]]=await pool.query<RowDataPacket[]>('SELECT id,code FROM Contest WHERE code=?',[q.contestCode]);if(!c)throw Error('Concurso não encontrado.');
  const rule=(await catalog()).rules.get(c.code);if(!rule?.subjects.some(x=>x.code===q.subjectCode))throw fail(400,'Matéria inválida.');
  return withTransaction(async cx=>{
  const root=await upsertQuestionBank(cx,c.id,q.externalId);
  const [[last]]=await cx.query<RowDataPacket[]>('SELECT version FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[root.id]);
  const id=randomUUID();
- await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[id,root.id,(last?.version??0)+1,q.subjectCode,'RASCUNHO',JSON.stringify({...q,id:root.id,versionId:id,status:'RASCUNHO'}),s.userId]);
- await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_DRAFT',id,JSON.stringify({externalId:q.externalId})]);
+ await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[id,root.id,(last?.version??0)+1,q.subjectCode,q.status,JSON.stringify({...q,id:root.id,versionId:id}),s.userId]);
+ await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_SAVE',id,JSON.stringify({externalId:q.externalId,status:q.status})]);
  return {id};
  });
  });
- async function transition(req:FastifyRequest,status:'REVISADA'|'PUBLICADA'|'ARQUIVADA'){
+ app.post('/admin/questions/:id/status',async req=>{
  const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);
+ const {status}=z.object({status:z.enum(['PUBLICADA','INATIVA'])}).parse(req.body);
  return withTransaction(async cx=>{
  const [[v]]=await cx.query<RowDataPacket[]>('SELECT * FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[id]);if(!v)throw Error('QuestionVersion não encontrada.');
- if(status==='REVISADA'&&v.status!=='RASCUNHO'||status==='PUBLICADA'&&v.status!=='REVISADA')throw fail(409,'Transição de status inválida.');
  const newId=randomUUID(),q=Question.parse({...v.data,versionId:newId,status});
  await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[newId,id,v.version+1,v.subjectCode,status,JSON.stringify(q),s.userId]);
  await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'QUESTION_'+status,newId,JSON.stringify({questionId:id})]);
  return q;
  });
- }
- app.post('/admin/questions/:id/review',req=>transition(req,'REVISADA'));
- app.post('/admin/questions/:id/publish',req=>transition(req,'PUBLICADA'));
- app.post('/admin/questions/:id/archive',req=>transition(req,'ARQUIVADA'));
+ });
  app.delete('/admin/questions/:id',async req=>{
  const s=await auth(req,true);const {id}=z.object({id:z.string()}).parse(req.params);
  return withTransaction(async cx=>{
@@ -100,7 +97,7 @@ export async function adminRoutes(app:FastifyInstance){
  const root=await upsertQuestionBank(cx,c.id,q.externalId);
  const [[last]]=await cx.query<RowDataPacket[]>('SELECT version FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[root.id]);
  const qid=randomUUID();
- await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[qid,root.id,(last?.version??0)+1,q.subjectCode,'RASCUNHO',JSON.stringify({...q,id:root.id,versionId:qid}),s.userId]);
+ await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[qid,root.id,(last?.version??0)+1,q.subjectCode,q.status,JSON.stringify({...q,id:root.id,versionId:qid}),s.userId]);
  }
  await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),s.userId,'IMPORT_COMMIT',id,JSON.stringify(batch.summary)]);
  return {ok:true};

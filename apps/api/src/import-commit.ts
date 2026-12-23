@@ -44,12 +44,8 @@ async function main(){
   const q=p.question!;const c=contestByCode.get(q.contestCode);if(!c)throw Error('Concurso não encontrado: '+q.contestCode);
   const root=await upsertQuestionBank(cx,c.id,q.externalId);
   const [[last]]=await cx.query<RowDataPacket[]>('SELECT version FROM QuestionVersion WHERE questionId=? ORDER BY version DESC LIMIT 1',[root.id]);
-  const draftId=randomUUID();
-  await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[draftId,root.id,(last?.version??0)+1,q.subjectCode,'RASCUNHO',JSON.stringify({...q,id:root.id,versionId:draftId}),actorId]);
-  const reviewedId=randomUUID();const reviewed=Question.parse({...q,id:root.id,versionId:reviewedId,status:'REVISADA'});
-  await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[reviewedId,root.id,(last?.version??0)+2,q.subjectCode,'REVISADA',JSON.stringify(reviewed),actorId]);
-  const publishedId=randomUUID();const published=Question.parse({...q,id:root.id,versionId:publishedId,status:'PUBLICADA'});
-  await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[publishedId,root.id,(last?.version??0)+3,q.subjectCode,'PUBLICADA',JSON.stringify(published),actorId]);
+  const publishedId=randomUUID();const published=Question.parse({...q,id:root.id,versionId:publishedId,status:q.status});
+  await cx.query('INSERT INTO QuestionVersion (id,questionId,version,subjectCode,status,data,createdBy) VALUES (?,?,?,?,?,?,?)',[publishedId,root.id,(last?.version??0)+1,q.subjectCode,q.status,JSON.stringify(published),actorId]);
   questionIds.push(root.id);
  }
  await cx.query('INSERT INTO AuditLog (id,actorId,action,entityId,metadata) VALUES (?,?,?,?,?)',[randomUUID(),actorId,'IMPORT_COMMIT_CLI',randomUUID(),JSON.stringify({file:filePath,summary})]);

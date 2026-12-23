@@ -3,7 +3,7 @@
 > **Documento de prioridade 3 na ordem de leitura obrigatória.**
 > Memória viva de todas as regras de negócio do sistema, tela por tela, e de todas as regras de tomada de decisão na lógica das páginas e dos objetos.
 
-Última atualização: 2026-12-22
+Última atualização: 2026-12-23
 
 ---
 
@@ -48,6 +48,8 @@
 | Estudo livre (`LIVRE`) | Prática de questões 100% aleatórias entre todo o banco publicado, sem seleção de matéria/dificuldade/assunto, início instantâneo (sem tela de configuração), correção imediata, sem tempo | `@pamella/contracts` `Mode`, `apps/web/app/page.tsx:begin` |
 | Demonstração (`DEMO`) | Simulado reduzido: até 10 questões sorteadas do banco publicado, com seleção opcional de matéria (switches) e dificuldade; nota de treino 0–10, sem classificação editalícia | `@pamella/contracts` `Mode`, `packages/domain/src/index.ts:selectQuestions` |
 | Simulado (`SIMULADO`) | Composição de prova conforme regra do edital (`Rule`), com tempo e nota mínima por matéria | `@pamella/contracts` `Mode` |
+| Concurso (`Contest`) | Entidade que agrupa um ou mais editais (`ContestVersion`) por `code` único (ex.: `CFS2027`) | `apps/api/db/schema.sql`, `POST /admin/contests` |
+| Edital/regra (`ContestVersion` → `Rule`) | Versão específica das regras de um concurso (matérias, pesos, nota mínima, duração do simulado); editar sempre cria uma versão nova, nunca sobrescreve a anterior | `packages/contracts/src/index.ts` (`Rule`), `apps/api/src/admin.ts` (`POST /admin/contests`) |
 
 ---
 
@@ -56,11 +58,12 @@
 | ID | Tela | Rota | Arquivo principal | Papéis com acesso | Regras | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | T-01 | Login | `/` (não autenticado) | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | Público | RN-AUTH-001, RN-AUTH-002 | confirmada |
-| T-02 | Estudar (seleção de modo) | `/` (autenticado, aba "Estudar") | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | RN-STUDY-001, RN-STUDY-002, RN-STUDY-003 | confirmada |
+| T-02 | Estudar (seleção de modo) | `/` (autenticado, aba "Estudar") | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | RN-STUDY-001, RN-STUDY-002, RN-STUDY-003, RN-CONTEST-003 | confirmada |
 | T-03 | Painel administrativo — Usuários | `/admin` (aba "Usuários") | `apps/web/app/admin/page.tsx` | `ADMIN` | RN-AUTH-003 | confirmada |
-| T-04 | Resultado da sessão | `/` (autenticado, após finalizar tentativa) | `apps/web/app/page.tsx` (tela `result`), `apps/mobile/app/index.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-004 | confirmada |
+| T-04 | Resultado da sessão | `/` (autenticado, após finalizar tentativa) | `apps/web/app/page.tsx` (tela `result`), `apps/mobile/app/index.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-004, RN-STUDY-006 | confirmada |
 | T-05 | Perfil | `/` (autenticado, aba "Perfil") | `apps/web/app/page.tsx` (tela `profile`), `apps/mobile/app/index.tsx` | `ADMIN`, `ESTUDANTE_I`, `ESTUDANTE_II` | RN-STUDY-005 | confirmada |
 | T-06 | Painel administrativo — Banco de questões | `/admin` (aba "Banco de questões") | `apps/web/app/admin/page.tsx` | `ADMIN` | RN-AUTH-005 | confirmada |
+| T-07 | Painel administrativo — Concursos | `/admin` (aba "Concursos") | `apps/web/app/admin/page.tsx` | `ADMIN` | RN-CONTEST-001, RN-CONTEST-002 | confirmada |
 
 Demais telas (histórico, importação, pacotes, exame) ainda não documentadas aqui — `a definir`, fora do escopo das tarefas que criaram/atualizaram este arquivo até agora.
 
@@ -101,6 +104,7 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 | Iniciar estudo livre | Pacote de conteúdo baixado | qualquer papel autenticado | Início **instantâneo**, sem tela de configuração: sorteia questões 100% aleatórias de todo o banco publicado, sem filtro de matéria/dificuldade/assunto e sem exibir nome/versão do edital. Acionável tanto no card "Começar a estudar"/"Estudo livre" da Home quanto dentro de "Estudar" | RN-STUDY-002 |
 | Iniciar demonstração | Pacote de conteúdo baixado | qualquer papel autenticado | Exibe seleção de matéria (switches deslizantes, opcional) e dificuldade (opcional); inicia tentativa modo `DEMO` sorteando até 10 questões do banco publicado que atendam ao filtro | RN-STUDY-003 |
 | Iniciar simulado | Pacote de conteúdo baixado e cobertura completa do edital | `ADMIN` ou `ESTUDANTE_II` | Inicia tentativa modo `SIMULADO`; oculto na interface e rejeitado no servidor (403) para `ESTUDANTE_I` | RN-STUDY-001 |
+| Escolher concurso | Mais de um concurso cadastrado (`GET /contests` retorna mais de um item) | qualquer papel autenticado | Exibe seletor (`<select>` no web, botões de alternância no mobile) antes de iniciar o modo; filtra o pacote de conteúdo ativo pelo `contestCode` escolhido; com um único concurso cadastrado, o seletor não aparece e o único concurso é usado automaticamente (comportamento anterior, preservado) | RN-CONTEST-003 |
 
 #### Estados da tela
 
@@ -157,6 +161,8 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 | Cartão "Desempenho por matéria" | Sim | — |
 | "Revisão comentada" (lista de questões com gabarito e explicação) | **Não** (removido) | RN-STUDY-004 |
 
+- **Origem do dado exibido:** o cartão de pontuação e o desempenho por matéria são lidos diretamente de `attempt.score` (agregado calculado uma única vez ao finalizar e persistido), não mais recalculados a cada abertura da tela a partir do pacote de conteúdo original — ver RN-STUDY-006.
+
 ---
 
 ### T-05 — Perfil
@@ -181,6 +187,27 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 | --- | --- | --- |
 | Seção "Downloads e sincronização" (seletor de concurso, botão "Baixar/atualizar questões", botão "Sincronizar agora") | Removida (web e mobile) | Pedido explícito do usuário. O download do pacote mais recente e o envio de eventos pendentes continuam automáticos em segundo plano (login, retomada de foco/visibilidade, intervalo); só a ação manual foi retirada |
 | Botão "Exportar meus dados" | Removido (web; não existia no mobile) | Pedido explícito do usuário. O endpoint `GET /me/export` continua existindo no backend, sem botão de acesso na interface |
+
+---
+
+### T-07 — Painel administrativo — Concursos
+
+- **Objetivo:** permitir que um administrador edite as regras (edital) de um concurso existente ou cadastre um concurso novo do zero.
+- **Rota:** `/admin` (aba "Concursos").
+- **Arquivo:** `apps/web/app/admin/page.tsx`, `apps/api/src/admin.ts` (`POST /admin/contests`).
+- **Acesso:** `ADMIN`.
+- **Status:** confirmada.
+
+#### Ações disponíveis
+
+| Ação | Condição de habilitação | Papel exigido | Efeito | Regra |
+| --- | --- | --- | --- | --- |
+| Editar regras de um concurso existente | Concurso já cadastrado (ex.: CFS/2027) | `ADMIN` | Abre formulário pré-preenchido com a regra vigente (instituição, banca, duração, matérias com peso/quantidade/nota mínima/pontos); ao salvar, `POST /admin/contests` insere uma **nova** `ContestVersion` — nunca sobrescreve a versão anterior | RN-CONTEST-001 |
+| Criar novo concurso | — | `ADMIN` | Abre formulário em branco exigindo um `code` novo e único; ao salvar, cria `Contest` + primeira `ContestVersion` | RN-CONTEST-002 |
+| Adicionar/remover matéria no formulário | Ao menos uma matéria deve permanecer | `ADMIN` | Lista dinâmica de matérias da regra (código/nome/quantidade/peso/nota mínima/pontos), editável linha a linha | — |
+
+- **Caso não previsto:** editar a regra de um concurso não afeta imediatamente quem já baixou um pacote de conteúdo — só passa a valer depois que o admin gerar um novo pacote (`POST /admin/packages/publish`), mesmo padrão já usado para edição de questões (RN-AUTH-005).
+- **Motivo da regra:** antes desta tarefa, `POST /admin/contests` existia no backend mas não tinha nenhuma tela associada — a única forma de criar/editar um concurso era acesso direto ao banco.
 
 ---
 
@@ -249,18 +276,22 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 
 - **Tela:** T-06
 - **Status:** confirmada
-- **Origem:** pedido explícito do usuário ("na area administrativa, crie a possibilidade de incluir, excluir e editar uma pergunta")
+- **Origem:** pedido explícito do usuário ("na area administrativa, crie a possibilidade de incluir, excluir e editar uma pergunta"); revisada em 2026-12-23 por novo pedido explícito ("quanto aos status, deve ser apenas Publicado e inativo")
 
 | Condição | Resultado | Fonte | Status |
 | --- | --- | --- | --- |
-| Admin clica em "Nova pergunta" na aba "Banco de questões" | Abre o mesmo modal de edição, em branco, com concurso/matéria pré-selecionados pela primeira regra de edital disponível; campos "Concurso" e "ID externo" ficam editáveis (travados ao editar uma questão existente) | `apps/web/app/admin/page.tsx` (`blankQuestion`) | confirmada |
-| Admin salva uma questão (nova ou edição) | Sempre cria uma nova `QuestionVersion` em `RASCUNHO` vinculada ao `QuestionBank` (criado via upsert por concurso+ID externo, se ainda não existir); nunca faz `UPDATE` em uma versão já existente — preserva o histórico de versões já usado pelo fluxo de importação/revisão/publicação | `apps/api/src/admin.ts` (`POST /admin/questions`, reaproveitada sem mudança de contrato) | confirmada |
+| Admin clica em "Nova pergunta" na aba "Banco de questões" | Abre o mesmo modal de edição, em branco, com concurso/matéria pré-selecionados pela primeira regra de edital disponível, status padrão `PUBLICADA`; campos "Concurso" e "ID externo" ficam editáveis (travados ao editar uma questão existente) | `apps/web/app/admin/page.tsx` (`blankQuestion`) | confirmada |
+| Admin salva uma questão (nova ou edição) | Sempre cria uma nova `QuestionVersion` vinculada ao `QuestionBank` (criado via upsert por concurso+ID externo, se ainda não existir) com o **status escolhido no formulário** (`PUBLICADA` ou `INATIVA`); nunca faz `UPDATE` em uma versão já existente — preserva o histórico de versões já usado pelo fluxo de importação/publicação | `apps/api/src/admin.ts` (`POST /admin/questions`) | confirmada |
 | Admin salva uma questão "nova" cujo concurso+ID externo já existe no banco | Vira uma nova versão da questão existente (upsert), não um registro duplicado — mesmo comportamento já usado pela importação em lote | `apps/api/src/admin.ts:upsertQuestionBank` | confirmada |
-| Admin aciona "Excluir definitivamente" ao editar uma questão | Após confirmação (`confirm()` com aviso de irreversibilidade), remove fisicamente o `QuestionBank` e todo o seu histórico de `QuestionVersion` (hard delete, distinto do "Arquivar" que é soft-delete via status `ARQUIVADA`); grava `AuditLog` (`QUESTION_DELETE`) com o `externalId` e a quantidade de versões removidas | `apps/api/src/admin.ts` (`DELETE /admin/questions/:id`) | confirmada |
+| Admin clica no botão de alternância de status na listagem ("Publicar" ↔ "Tornar inativa") | Cria uma nova `QuestionVersion` idêntica à atual, só com o status trocado; ao tornar inativa, exige confirmação (`confirm()`) explicando que a questão deixa de entrar no próximo pacote gerado; grava `AuditLog` (`QUESTION_PUBLICADA`/`QUESTION_INATIVA`) | `apps/api/src/admin.ts` (`POST /admin/questions/:id/status`) | confirmada |
+| Questão com status `INATIVA` | Continua aparecendo normalmente na listagem do admin (não fica escondida atrás de um filtro); só deixa de ser incluída no próximo pacote de conteúdo gerado (`publishPackage` só inclui `status='PUBLICADA'`) | `apps/api/src/admin.ts`, `apps/api/src/content.ts:publishPackage` | confirmada |
+| Admin aciona "Excluir definitivamente" ao editar uma questão | Após confirmação (`confirm()` com aviso de irreversibilidade), remove fisicamente o `QuestionBank` e todo o seu histórico de `QuestionVersion` (hard delete — único mecanismo de remoção definitiva; distinto de tornar `INATIVA`, que é reversível e não remove histórico); grava `AuditLog` (`QUESTION_DELETE`) com o `externalId` e a quantidade de versões removidas | `apps/api/src/admin.ts` (`DELETE /admin/questions/:id`) | confirmada |
 | Questão excluída já fazia parte de um `ContentPackage` publicado anteriormente | Pacotes já publicados **não são afetados** — `ContentPackage.content` é um snapshot JSON independente gravado no momento da publicação, sem referência viva ao `QuestionBank`/`QuestionVersion` | `apps/api/src/content.ts:publishPackage` | confirmada |
+| Importação em lote (planilha/commit) | Cada linha é inserida com uma única `QuestionVersion` já no status indicado na coluna `status` da planilha (`PUBLICADA`/`INATIVA`), aplicado imediatamente — não existe mais um estágio de rascunho intermediário | `apps/api/src/import-commit.ts`, `apps/api/src/importer.ts` | confirmada |
 
-- **Caso não previsto:** não existe conceito de "dono" de questão — qualquer `ADMIN` pode criar, editar ou excluir qualquer questão (mesmo padrão de autorização já usado em todas as demais rotas de `admin.ts`, sem escopo por criador).
-- **Motivo da regra:** antes desta tarefa, o painel só permitia editar metadados pontuais de uma questão existente (criando nova versão) e arquivar (soft-delete); não havia forma de criar uma questão do zero pela interface nem de removê-la definitivamente (ex.: questão duplicada ou com erro grave de digitação no "ID externo", que o fluxo de versionamento não corrige).
+- **Caso não previsto:** não existe conceito de "dono" de questão — qualquer `ADMIN` pode criar, editar, (in)ativar ou excluir qualquer questão (mesmo padrão de autorização já usado em todas as demais rotas de `admin.ts`, sem escopo por criador).
+- **Motivo da regra:** antes desta tarefa, o painel só permitia editar metadados pontuais de uma questão existente (criando nova versão) e arquivar (soft-delete via status `ARQUIVADA`), dentro de uma máquina de 4 estados (Rascunho→Revisada→Publicada→Arquivada) que o usuário considerou desnecessariamente complexa; pediu explicitamente a redução para 2 estados (Publicado/Inativo), válidos em todo o sistema, inclusive importação em lote.
+- **Revogado (2026-12-23):** o modelo de 4 estados (`RASCUNHO`/`REVISADA`/`PUBLICADA`/`ARQUIVADA`) e as rotas `POST /admin/questions/:id/review|publish|archive` que o implementavam — substituídos pelo modelo de 2 estados acima. Motivo: pedido explícito do usuário.
 
 ### RN-STUDY-001 — Restrição de modo por papel
 
@@ -334,6 +365,66 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 - **Caso não previsto:** o endpoint `GET /me/export` continua ativo no backend; só o botão de acesso na interface web foi removido (não havia botão equivalente no mobile).
 - **Motivo da regra:** simplificar a tela de Perfil, já que baixar pacote e sincronizar eventos já não exigiam ação manual do usuário.
 
+### RN-STUDY-006 — Tentativa finalizada retém apenas agregados, não resposta por pergunta
+
+- **Tela:** T-04
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("Não é preciso guardar as questões respondidas pelos usuários, guardar apenas pontuação, quantidades totais etc")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Tentativa recebe o evento `finish` (cliente ou servidor) | Calcula o agregado (`score`: acertos/erros/brancos/percentual/pontos/nota/desempenho por matéria) **uma única vez**, nesse momento, a partir do `Content`/`ContentPackage` ainda disponível; anexa `score` à tentativa e esvazia `questionIds` e `answers` (`[]`/`{}`) | `packages/domain/src/index.ts:finishWithScore`, `apps/api/src/sync.ts:processEvent` | confirmada |
+| Servidor calcula o `score` ao finalizar | Sempre recomputado a partir do `ContentPackage` que o próprio servidor busca no banco — nunca aceito do payload enviado pelo cliente, impedindo que um cliente malicioso forje uma pontuação | `apps/api/src/sync.ts:processEvent` | confirmada |
+| Telas Home, Resultado e Histórico (web e mobile) | Leem `attempt.score` diretamente; não recalculam mais a cada renderização a partir do detalhe por pergunta | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | confirmada |
+| Tentativa ainda em andamento (não finalizada), inclusive modo `LIVRE` parcialmente respondido | Continua sendo computada ao vivo via `result()`, com `questionIds`/`answers` mantidos normalmente — a minimização só se aplica depois de finalizada | `packages/domain/src/index.ts:progress` | confirmada |
+| Tentativa finalizada antes desta mudança (dado histórico já gravado) | Permanece com `questionIds`/`answers` completos até uma limpeza retroativa opcional, via script separado, só executado com confirmação explícita do usuário | `apps/api/src/strip-finished-attempts.ts` (não executado nesta tarefa) | confirmada |
+
+- **Caso não previsto:** se o `Content`/`ContentPackage` não estiver disponível no momento de finalizar (caso defensivo, não deveria ocorrer em operação normal), a tentativa é finalizada sem esvaziar o detalhe, para nunca perder dado por falha ao calcular o agregado.
+- **Motivo da regra:** reduzir a retenção de dado comportamental desnecessário — confirmado por investigação de código que nenhuma tela (web ou mobile) exibe resposta por pergunta de tentativas já finalizadas (a "Revisão comentada" já havia sido removida, ver RN-STUDY-004); só os agregados são usados.
+- **Nota de robustez (2026-12-23, apontada por revisão independente do Validator):** como `Attempt.questionIds` deixou de exigir `.min(1)` no schema Zod (necessário para aceitar tentativas finalizadas e esvaziadas, que legitimamente têm array vazio), o servidor passou a impor explicitamente, no ramo que trata o evento `start` (`apps/api/src/sync.ts:processEvent`), que uma tentativa só pode ser criada com `questionIds.length>=1`, para qualquer modo (`LIVRE`/`DEMO`/`SIMULADO`) — evitando que um evento `start` montado diretamente (fora do fluxo normal da UI) crie uma tentativa degenerada sem questão alguma, que geraria `trainingCents` inválido (`NaN`) ao finalizar.
+
+### RN-CONTEST-001 — Edição de regras de um concurso existente pelo administrador
+
+- **Tela:** T-07
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("deve ser possivel editar as regras desse concurso, que afetará na hora do usuario utilizar")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Admin edita a regra de um concurso existente (ex.: CFS/2027) e salva | `POST /admin/contests` insere uma **nova** `ContestVersion` para o mesmo `Contest` (mesmo `code`); a versão anterior **nunca é sobrescrita**, preservando histórico de editais | `apps/api/src/admin.ts` (`POST /admin/contests`) | confirmada |
+| Edição salva | Não afeta imediatamente estudantes que já baixaram um pacote de conteúdo — só passa a valer depois que o admin gerar um novo pacote | `apps/api/src/content.ts:publishPackage` | confirmada |
+
+- **Caso não previsto:** não há como excluir uma `ContestVersion` histórica pela interface — apenas criar uma nova que passa a ser a vigente (mesmo padrão de versionamento sem exclusão já usado para questões).
+- **Motivo da regra:** antes desta tarefa, alterar a regra de um concurso exigia acesso direto ao banco, mesmo a rota de backend já existindo.
+
+### RN-CONTEST-002 — Criação de novo concurso pelo administrador
+
+- **Tela:** T-07
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("deve ser possivel incluir outros concursos no futuro, definindo as regras")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Admin preenche o formulário "Novo concurso" com um `code` ainda não cadastrado e salva | Cria um `Contest` novo e sua primeira `ContestVersion`, com instituição/banca/duração/matérias definidas no formulário | `apps/api/src/admin.ts` (`POST /admin/contests`) | confirmada |
+| Admin tenta salvar com um `code` já existente | Trata como edição desse concurso (upsert por `code` único), não como erro | `apps/api/src/admin.ts` | confirmada |
+
+- **Caso não previsto:** não há limite de quantos concursos podem coexistir; todos ficam disponíveis para seleção pelo estudante (RN-CONTEST-003) assim que tiverem ao menos um pacote de conteúdo publicado.
+- **Motivo da regra:** permitir que o aplicativo suporte mais de um concurso no futuro, sem exigir alteração de schema ou deploy.
+
+### RN-CONTEST-003 — Seleção do concurso pelo estudante ao estudar
+
+- **Tela:** T-02
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário, esclarecido via pergunta de confirmação: "e o usuario na hora de fazer o simulado, deve poder excluir qual concurso" significava **escolher**, não excluir/apagar
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Mais de um concurso cadastrado (`GET /contests` retorna mais de um item) | Exibe seletor de concurso na tela "Estudar" (web: `<select>`; mobile: botões de alternância); o pacote de conteúdo ativo é filtrado pelo `contestCode` do concurso escolhido | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | confirmada |
+| Exatamente um concurso cadastrado | Seletor não aparece; o único concurso é usado automaticamente (comportamento anterior a esta tarefa, preservado) | idem | confirmada |
+
+- **Caso não previsto:** nenhum — a escolha de concurso não exclui/remove dado algum, apenas filtra qual pacote de conteúdo é usado para sortear/compor as questões da tentativa.
+- **Motivo da regra:** dar ao estudante controle explícito sobre qual concurso estudar quando houver mais de um disponível, sem depender de uma escolha silenciosa pelo primeiro da lista.
+
 ---
 
 ## Regras por objeto / entidade
@@ -369,7 +460,8 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 | Papel | Recurso | Ler | Criar | Editar | Excluir | Observação |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ADMIN` | Usuários (`/admin/users`) | Sim | — | Sim (status/role, exceto a própria conta) | Não | RN-AUTH-003 |
-| `ADMIN` | Questões/importações/pacotes (`/admin/imports`, `/admin/packages`) | Sim | Sim | Sim | Não | fora do escopo desta tarefa |
+| `ADMIN` | Questões/importações/pacotes (`/admin/imports`, `/admin/packages`) | Sim | Sim | Sim | Sim (hard delete) | RN-AUTH-005 |
+| `ADMIN` | Concursos/editais (`/admin/contests`) | Sim | Sim | Sim (sempre cria nova versão) | Não | RN-CONTEST-001, RN-CONTEST-002 |
 | `ESTUDANTE_I` | Modo `LIVRE`/`DEMO` | Sim | Sim (iniciar tentativa) | Sim (responder) | Não | RN-STUDY-001 |
 | `ESTUDANTE_I` | Modo `SIMULADO` | Não | Não | Não | Não | RN-STUDY-001 |
 | `ESTUDANTE_II` | Modo `LIVRE`/`DEMO`/`SIMULADO` | Sim | Sim | Sim | Não | RN-STUDY-001 |
@@ -384,14 +476,18 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 | RN-AUTH-002 | `apps/api/src/auth.ts:upsertUser`, `BOOTSTRAP_ADMIN_EMAIL` | `apps/api/src/auth.test.ts` | 2026-12-22 |
 | RN-AUTH-003 | `apps/api/src/admin.ts` (`PATCH /admin/users/:id`) | sem teste automatizado dedicado nesta tarefa (dívida registrada em `docs/Progresso.md`) | — |
 | RN-AUTH-004 | `apps/api/src/admin.ts` (`GET/DELETE /admin/users/:id/attempts`), `apps/web/app/admin/page.tsx` | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
-| RN-AUTH-005 | `apps/api/src/admin.ts` (`POST /admin/questions`, `DELETE /admin/questions/:id`), `apps/web/app/admin/page.tsx` (`blankQuestion`, modal) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
+| RN-AUTH-005 | `apps/api/src/admin.ts` (`POST /admin/questions`, `POST /admin/questions/:id/status`, `DELETE /admin/questions/:id`), `apps/web/app/admin/page.tsx` (`blankQuestion`, modal) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-STUDY-001 | `apps/api/src/sync.ts:processEvent`, `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | `apps/api/src/database.integration.ts` (requer MySQL real; não executado nesta sessão) | — |
 | RN-STUDY-002 | `apps/web/app/page.tsx:begin`, `packages/domain/src/index.ts:selectQuestions` | `packages/domain/src/domain.test.ts` (cobre sorteio geral, não o atalho de UI) | 2026-12-22 |
 | RN-STUDY-003 | `apps/web/app/page.tsx` (tela `study`, ramo `DEMO`), `packages/domain/src/index.ts:selectQuestions`, `apps/api/src/sync.ts:processEvent` | `packages/domain/src/domain.test.ts` ("seed não pode iniciar simulado completo"); validação do servidor sem teste automatizado dedicado (requer MySQL real, dívida registrada em `docs/Progresso.md`) | 2026-12-22 |
 | RN-STUDY-004 | `apps/web/app/page.tsx` (tela `result`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-STUDY-005 | `apps/web/app/page.tsx` (tela `profile`), `apps/mobile/app/index.tsx` (tela `profile`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
+| RN-STUDY-006 | `packages/domain/src/index.ts:finishWithScore,progress`, `apps/api/src/sync.ts:processEvent` | `packages/domain/src/domain.test.ts` ("finalizar anexa pontuação e esvazia respostas detalhadas"); `apps/web/e2e` (fluxo completo de estudo/resultado/histórico, cobre indiretamente) | 2026-12-23 |
+| RN-CONTEST-001 | `apps/api/src/admin.ts` (`POST /admin/contests`), `apps/web/app/admin/page.tsx` (aba "Concursos") | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
+| RN-CONTEST-002 | idem | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
+| RN-CONTEST-003 | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 
-Regra `confirmada` sem teste é dívida técnica — registrada em `docs/Progresso.md` (RN-AUTH-003, RN-AUTH-004, RN-AUTH-005, RN-STUDY-004, RN-STUDY-005 ainda sem teste automatizado).
+Regra `confirmada` sem teste é dívida técnica — registrada em `docs/Progresso.md` (RN-AUTH-003, RN-AUTH-004, RN-AUTH-005, RN-STUDY-004, RN-STUDY-005, RN-CONTEST-001, RN-CONTEST-002, RN-CONTEST-003 ainda sem teste automatizado).
 
 ---
 
@@ -422,3 +518,7 @@ Nenhum conflito identificado nesta tarefa entre código e regra de negócio docu
 | 2026-12-22 | RN-AUTH-004 | alterada (nova condição de sincronização) | Pedido explícito do usuário: "ao excluir as tentativas, deve zerar todos os contadores do usuario" — como o app é offline-first (cópia local das tentativas), a exclusão no servidor sozinha não bastava; `GET /sync` passou a expor o conjunto completo de ids de tentativas do usuário para o cliente reconciliar (podar) o estado local | — |
 | 2026-12-22 | RN-STUDY-003 | corrigida (bug de regressão, sem mudança de texto da regra) | Usuário relatou "Demonstração Inválida" em vermelho no mobile. Causa raiz: ao implementar RN-STUDY-003 (modo `DEMO` sorteando de todo o banco publicado, não só de questões marcadas `demo`), `packages/domain/src/index.ts:selectQuestions` foi atualizado, mas a validação do servidor em `apps/api/src/sync.ts:processEvent` manteve a checagem antiga exigindo `q.demo===true` em todas as questões sorteadas — como nenhum dos lotes importados posteriormente usa `demonstracao:"SIM"`, toda tentativa `DEMO` real passou a ser rejeitada. Corrigido para validar apenas a contagem (`questionIds.length<=10`), igual à regra já confirmada | — |
 | 2026-12-22 | RN-AUTH-005 | criada | Pedido explícito do usuário: "na area administrativa, crie a possibilidade de incluir, excluir e editar uma pergunta" — nova rota `DELETE /admin/questions/:id` (hard delete), botão "Nova pergunta" reaproveitando o modal/rota de edição já existente (`POST /admin/questions`, sempre cria nova versão) | `.claude/plans/PamellaApp-2026-12-22-21-31-admin-crud-perguntas.md` |
+| 2026-12-23 | RN-AUTH-005 | alterada (status de 4 para 2 estados) + revogado o modelo antigo | Pedido explícito do usuário: "quanto aos status, deve ser apenas Publicado e inativo" — removidas as rotas `POST /admin/questions/:id/review\|publish\|archive`; nova rota `POST /admin/questions/:id/status`; `POST /admin/questions` passa a respeitar o status enviado pelo formulário em vez de fixar `RASCUNHO`; aplicado também na importação em lote. Decisão confirmada pelo usuário: vale em todo o sistema, inclusive importação | `.claude/plans/PamellaApp-2026-12-23-09-40-status-tentativas-concursos.md` |
+| 2026-12-23 | RN-STUDY-006 | criada | Pedido explícito do usuário: "Não é preciso guardar as questões respondidas pelos usuarios, guardar apenas pontuação, quantidades totais etc" — tentativa finalizada passa a reter só o agregado (`score`), esvaziando `questionIds`/`answers`; confirmado por investigação de código que nenhuma tela usa o detalhe por pergunta de tentativas passadas | `.claude/plans/PamellaApp-2026-12-23-09-40-status-tentativas-concursos.md` |
+| 2026-12-23 | RN-CONTEST-001, RN-CONTEST-002, RN-CONTEST-003 | criadas | Pedidos explícitos do usuário em sequência: editar regras do concurso existente (CFS/2027); criar novos concursos definindo suas próprias regras; estudante poder escolher qual concurso usar ao estudar (esclarecido via pergunta de confirmação que "excluir" significava "escolher", não apagar) | `.claude/plans/PamellaApp-2026-12-23-09-40-status-tentativas-concursos.md` |
+| 2026-12-23 | RN-STUDY-006 | corrigida (nota de robustez acrescentada, sem mudança de comportamento para o usuário) | Revisão independente do Validator (primeira rodada desta tarefa) apontou `REJECTED`: a remoção de `.min(1)` de `Attempt.questionIds` no schema Zod não tinha compensação no ramo `start` de `apps/api/src/sync.ts:processEvent`, permitindo criar uma tentativa `LIVRE`/`DEMO` com `questionIds:[]` (nota `NaN` ao finalizar). Corrigido acrescentando a checagem explícita `questionIds.length<1` nesse ramo; Validator reavaliou o diff e aprovou (`APPROVED`) na segunda rodada | `.claude/plans/PamellaApp-2026-12-23-09-40-status-tentativas-concursos.md` |

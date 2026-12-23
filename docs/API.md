@@ -53,9 +53,9 @@ no momento da criação, não apenas os adicionados nesta tarefa.
 | `GET /v1/contests/:id/packages/latest` | sessão | Metadados do pacote de conteúdo mais recente (`id`, `version`, `checksum`, contagem por matéria) — sem o conteúdo completo. |
 | `GET /v1/packages/:id/download` | sessão | Baixa o conteúdo completo do pacote (`ContentPackage`), com `X-Checksum-SHA256`. |
 | `POST /v1/sync/events` | sessão | Aplica eventos (`start`/`answer`/`finish`) de uma tentativa, gravando/atualizando `AttemptRecord`. |
-| `GET /v1/sync` | sessão | Pull incremental por cursor (`updatedAt`) de tentativas e favoritos do próprio usuário. Resposta inclui `attemptIds` (**novo, 2026-12-22**) — conjunto completo e atual de ids de `AttemptRecord` do usuário (sem o limite/janela do cursor), usado pelo cliente para podar do estado local offline-first qualquer tentativa excluída no servidor (ex.: por exclusão administrativa). |
-| `GET /v1/attempts` | sessão | Últimas 100 tentativas (`snapshot`) do próprio usuário. |
-| `GET /v1/attempts/:id` | sessão | Uma tentativa específica do próprio usuário (`snapshot`+`score`). |
+| `GET /v1/sync` | sessão | Pull incremental por cursor (`updatedAt`) de tentativas e favoritos do próprio usuário. Resposta inclui `attemptIds` (**2026-12-22**) — conjunto completo e atual de ids de `AttemptRecord` do usuário (sem o limite/janela do cursor), usado pelo cliente para podar do estado local offline-first qualquer tentativa excluída no servidor (ex.: por exclusão administrativa). **Alterado (2026-12-23):** cada tentativa retornada em `attempts` agora mescla o campo `score` (agregado: acertos/erros/brancos/percentual/pontos/nota/desempenho por matéria) diretamente no objeto, quando a coluna `AttemptRecord.score` estiver preenchida (sempre o caso para tentativas finalizadas) — `score` não é mais algo que o cliente precisa recalcular a partir do detalhe por pergunta. |
+| `GET /v1/attempts` | sessão | Últimas 100 tentativas do próprio usuário. **Alterado (2026-12-23):** mesma mesclagem de `score` descrita acima (antes só devolvia `snapshot`, sem `score` embutido). |
+| `GET /v1/attempts/:id` | sessão | Uma tentativa específica do próprio usuário (`{attempt:snapshot,score}`, inalterado). |
 
 ## Administração (`apps/api/src/admin.ts`) — exige `role==='ADMIN'`
 
@@ -65,18 +65,19 @@ Todas as rotas abaixo chamam `auth(req,true)`; sem MFA (removido em 2026-12-22, 
 | --- | --- |
 | `GET /v1/admin/dashboard` | Resumo: usuários ativos, questões, regras por concurso, últimas 10 importações. |
 | `GET /v1/admin/contests` | Lista de concursos com versões de edital. |
-| `POST /v1/admin/contests` | Cria nova versão de edital (`ContestVersion`) para um concurso; grava `AuditLog` (`CONTEST_VERSION`). |
-| `GET /v1/admin/questions` | Lista questões publicadas/rascunho com busca e paginação (`search`,`status`,`page`). |
-| `POST /v1/admin/questions` | Cria rascunho de questão; grava `AuditLog` (`QUESTION_DRAFT`). |
-| `POST /v1/admin/questions/:id/review` | Transição de status para `REVISADA`; grava `AuditLog` (`QUESTION_REVISADA`). |
-| `POST /v1/admin/questions/:id/publish` | Transição de status para `PUBLICADA`; grava `AuditLog` (`QUESTION_PUBLICADA`). |
-| `POST /v1/admin/questions/:id/archive` | Transição de status para `ARQUIVADA`; grava `AuditLog` (`QUESTION_ARQUIVADA`). |
-| `DELETE /v1/admin/questions/:id` | **Novo (2026-12-22).** Exclusão física (hard delete) de uma questão e de todo o seu histórico de versões (`QuestionVersion`), distinta do arquivamento (soft-delete por status). 404 se o `QuestionBank` não existir; grava `AuditLog` (`QUESTION_DELETE`) com `externalId` e quantidade de versões excluídas. Não afeta `ContentPackage` já publicados (snapshot independente em JSON). |
-| `GET /v1/admin/imports/template` | Baixa modelo XLSX de importação. |
+| `POST /v1/admin/contests` | Cria nova versão de edital (`ContestVersion`) para um concurso (upsert de `Contest` por `code`); grava `AuditLog` (`CONTEST_VERSION`). **Já existia antes (2026-12-22), sem UI; a partir de 2026-12-23 é efetivamente exposta/usada pela aba "Concursos" do admin** (ver `docs/Frontend.md`). |
+| `GET /v1/admin/questions` | Lista questões com busca e paginação (`search`,`status`,`page`); `status` agora só aceita `PUBLICADA`/`INATIVA` (**alterado 2026-12-23**, antes aceitava os 4 valores do modelo anterior). |
+| `POST /v1/admin/questions` | Cria uma nova `QuestionVersion` (nova questão ou nova versão de uma existente) com o `status` (`PUBLICADA`/`INATIVA`) enviado no corpo da requisição; grava `AuditLog` (`QUESTION_SAVE`). **Alterado (2026-12-23):** antes sempre fixava `status:'RASCUNHO'` (`AuditLog` `QUESTION_DRAFT`), ignorando qualquer status enviado. |
+| `POST /v1/admin/questions/:id/status` | **Novo (2026-12-23), substitui as três rotas abaixo.** Body `{status:'PUBLICADA'\|'INATIVA'}`; cria uma nova `QuestionVersion` idêntica à atual só com o status trocado (nunca edita em lugar); grava `AuditLog` (`QUESTION_PUBLICADA`/`QUESTION_INATIVA`). |
+| ~~`POST /v1/admin/questions/:id/review`~~ | **Removida (2026-12-23).** Fazia parte da máquina de 4 estados (Rascunho→Revisada→Publicada→Arquivada), substituída pelo modelo de 2 estados acima. |
+| ~~`POST /v1/admin/questions/:id/publish`~~ | **Removida (2026-12-23).** Idem — ver `POST /v1/admin/questions/:id/status`. |
+| ~~`POST /v1/admin/questions/:id/archive`~~ | **Removida (2026-12-23).** Idem — "arquivar" (soft-delete por status `ARQUIVADA`) foi substituído por tornar a questão `INATIVA` via `POST /v1/admin/questions/:id/status`. |
+| `DELETE /v1/admin/questions/:id` | Exclusão física (hard delete) de uma questão e de todo o seu histórico de versões (`QuestionVersion`), distinta de tornar `INATIVA` (reversível, não remove histórico). 404 se o `QuestionBank` não existir; grava `AuditLog` (`QUESTION_DELETE`) com `externalId` e quantidade de versões excluídas. Não afeta `ContentPackage` já publicados (snapshot independente em JSON). |
+| `GET /v1/admin/imports/template` | Baixa modelo XLSX de importação; lista suspensa da coluna `status` agora só oferece `PUBLICADA`/`INATIVA` (**alterado 2026-12-23**). |
 | `GET /v1/admin/questions/export` | Exporta todas as questões vigentes em XLSX. |
-| `POST /v1/admin/imports` | Recebe arquivo (`.xlsx`/`.csv`/`.json`, multipart) e cria `ImportBatch` com preview de validação (`NEW`/`CHANGED`/`UNCHANGED`/`INVALID`). |
+| `POST /v1/admin/imports` | Recebe arquivo (`.xlsx`/`.csv`/`.json`, multipart) e cria `ImportBatch` com preview de validação (`NEW`/`CHANGED`/`UNCHANGED`/`INVALID`); validação da coluna `status` agora só aceita `PUBLICADA`/`INATIVA` (**alterado 2026-12-23**). |
 | `GET /v1/admin/imports/:id` | Consulta um `ImportBatch` já analisado (escopado ao admin que o criou). |
-| `POST /v1/admin/imports/:id/commit` | Aplica o lote como rascunhos; grava `AuditLog` (`IMPORT_COMMIT`). |
+| `POST /v1/admin/imports/:id/commit` | Aplica o lote; cada linha vira uma `QuestionVersion` já com o status indicado na planilha (**alterado 2026-12-23** — antes sempre criava 3 versões sucessivas rascunho→revisada→publicada, ignorando a coluna `status`); grava `AuditLog` (`IMPORT_COMMIT`). |
 | `POST /v1/admin/packages/publish` | Gera novo `ContentPackage` (versão incrementada) com as questões publicadas de um concurso. |
 | `GET /v1/admin/audit` | Últimos 100 registros de `AuditLog`. |
 | `GET /v1/admin/users` | Lista até 100 usuários (`id,name,email,status,role`). |
@@ -87,11 +88,15 @@ Todas as rotas abaixo chamam `auth(req,true)`; sem MFA (removido em 2026-12-22, 
 
 ## Compatibilidade
 
-Nenhuma rota existente teve payload, método ou código HTTP alterado nesta tarefa — apenas uma rota
-nova foi adicionada (`DELETE /v1/admin/questions/:id`, seção Administração acima). `POST
-/v1/admin/questions` (criação de rascunho) já existia e passou a ser reaproveitada pelo admin tanto
-para criar questão nova quanto para editar uma existente (sempre cria nova versão; nunca faz UPDATE
-in-place), sem mudança de contrato.
+**Mudança de contrato nesta tarefa (2026-12-23):** `Question.status` deixou de aceitar os 4 valores
+antigos (`RASCUNHO`/`REVISADA`/`PUBLICADA`/`ARQUIVADA`) e passou a aceitar só `PUBLICADA`/`INATIVA`
+— qualquer requisição/arquivo de importação que ainda envie um valor antigo é rejeitada (400). As
+rotas `POST /v1/admin/questions/:id/review|publish|archive` foram removidas; clientes que ainda as
+chamem recebem 404. `GET /v1/sync` e `GET /v1/attempts` passaram a mesclar `score` no objeto de cada
+tentativa — campo novo, aditivo, não remove nada do payload anterior. Dados de produção já existentes
+(questões com status antigo, tentativas finalizadas sem `score` mesclado) seguem funcionando sem
+migração para leitura; a normalização do status antigo em produção é um script separado
+(`apps/api/src/migrate-question-status.ts`), não executado automaticamente por esta tarefa.
 
 ## Histórico
 
@@ -104,3 +109,13 @@ in-place), sem mudança de contrato.
 - 2026-12-22: nova rota `DELETE /v1/admin/questions/:id` (exclusão física de questão + histórico de
   versões), a pedido do usuário ("crie a possibilidade de incluir, excluir e editar uma pergunta").
   Segue o mesmo padrão de transação + `AuditLog` já usado pelas rotas de exclusão de tentativas.
+- 2026-12-23: `Question.status` reduzido de 4 para 2 estados (pedido explícito do usuário); removidas
+  `POST /v1/admin/questions/:id/review|publish|archive`; nova rota `POST /v1/admin/questions/:id/status`;
+  `POST /v1/admin/questions` passa a respeitar o status enviado; importação em lote (planilha e commit)
+  ajustada ao novo enum, aplicando o status imediatamente em vez de sempre criar rascunho.
+- 2026-12-23: `GET /v1/sync` e `GET /v1/attempts` passam a mesclar `score` (agregado) no objeto de
+  cada tentativa — motivado pela minimização de dado de tentativas finalizadas (`questionIds`/
+  `answers` deixam de ser retidos após finalizar; ver `docs/RegrasNegocio.md` RN-STUDY-006).
+- 2026-12-23: `POST /v1/admin/contests` (já existente desde antes, sem UI) passa a ser efetivamente
+  exposta e usada pela nova aba "Concursos" do painel administrativo — sem mudança de contrato da
+  própria rota.

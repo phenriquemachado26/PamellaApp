@@ -1,9 +1,22 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {cfsRule,demoPackage} from '../../test-fixtures/src/index.ts';
-import {coverage,gradeCounts,startAttempt,selectQuestions,setAnswer,finish,result,checkDeadline} from './index.ts';
+import {coverage,gradeCounts,startAttempt,selectQuestions,setAnswer,finish,result,checkDeadline,newState,appendEvent,progress} from './index.ts';
 import {randomUUID} from 'node:crypto';
 test('pontuação CFS nas quatro fixtures e zero',()=>{for(const [p,m,c,raw,nf] of [[16,12,18,810,810],[9,20,20,835,0],[10,10,10,500,500],[20,20,20,1000,1000],[0,0,0,0,0]]){let r=gradeCounts(cfsRule,{LP:p,MAT:m,CP:c});assert.equal(r.rawCents,raw);assert.equal(r.finalCents,nf);}});
 test('seed não pode iniciar simulado completo',()=>{assert.deepEqual(coverage(demoPackage).map(s=>s.missing),[17,17,16]);assert.throws(()=>selectQuestions(demoPackage,'SIMULADO'));assert.equal(selectQuestions(demoPackage,'DEMO').length,10);});
 test('estratificação sem reposição',()=>{const qs=cfsRule.subjects.flatMap(s=>Array.from({length:22},(_,i)=>({...demoPackage.questions[0],id:s.code+i,versionId:s.code+i,subjectCode:s.code,demo:false})));const chosen=selectQuestions({...demoPackage,questions:qs},'SIMULADO');assert.equal(new Set(chosen.map(q=>q.id)).size,60);for(const s of cfsRule.subjects)assert.equal(chosen.filter(q=>q.subjectCode===s.code).length,20);});
 test('treino confirma definitivamente e conta só respondidas',()=>{let a=startAttempt(demoPackage,'LIVRE','test',randomUUID(),100);const q=demoPackage.questions.find(q=>q.versionId===a.questionIds[0])!;a=setAnswer(a,q.versionId,{selected:q.correct,confirmed:true,review:false},101);assert.throws(()=>setAnswer(a,q.versionId,{selected:null,confirmed:false,review:false},102));const r=result(finish(a,105),demoPackage);assert.equal(r.correct,1);assert.equal(r.percent,100);assert.equal(r.blank,9);});
 test('prazo expira mesmo após fechar',()=>{const a=startAttempt(demoPackage,'DEMO','test',randomUUID(),100);assert.equal(checkDeadline(a,a.deadlineAt!+5000).finishedAt,a.deadlineAt);assert.throws(()=>setAnswer(a,a.questionIds[0],{selected:'A',confirmed:false,review:false},a.deadlineAt!));});
+test('finalizar anexa pontuação e esvazia respostas detalhadas',()=>{
+ let s={...newState(),packages:[demoPackage]};
+ const a=startAttempt(demoPackage,'LIVRE','test',randomUUID(),100);
+ s=appendEvent(s,{eventId:randomUUID(),type:'start',attempt:a});
+ const q=demoPackage.questions.find(q=>q.versionId===a.questionIds[0])!;
+ s=appendEvent(s,{eventId:randomUUID(),type:'answer',attemptId:a.id,questionId:q.versionId,answer:{selected:q.correct,confirmed:true,review:false},at:101});
+ s=appendEvent(s,{eventId:randomUUID(),type:'finish',attemptId:a.id,at:105,clockWarning:false});
+ const finished=s.attempts.find(x=>x.id===a.id)!;
+ assert.equal(finished.questionIds.length,0);
+ assert.equal(Object.keys(finished.answers).length,0);
+ assert.equal(finished.score?.correct,1);
+ assert.equal(progress(s).correct,1);
+});
