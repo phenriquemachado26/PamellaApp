@@ -388,6 +388,37 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 - **Motivo da regra:** reduzir a retenção de dado comportamental desnecessário — confirmado por investigação de código que nenhuma tela (web ou mobile) exibe resposta por pergunta de tentativas já finalizadas (a "Revisão comentada" já havia sido removida, ver RN-STUDY-004); só os agregados são usados.
 - **Nota de robustez (2026-12-23, apontada por revisão independente do Validator):** como `Attempt.questionIds` deixou de exigir `.min(1)` no schema Zod (necessário para aceitar tentativas finalizadas e esvaziadas, que legitimamente têm array vazio), o servidor passou a impor explicitamente, no ramo que trata o evento `start` (`apps/api/src/sync.ts:processEvent`), que uma tentativa só pode ser criada com `questionIds.length>=1`, para qualquer modo (`LIVRE`/`DEMO`/`SIMULADO`) — evitando que um evento `start` montado diretamente (fora do fluxo normal da UI) crie uma tentativa degenerada sem questão alguma, que geraria `trainingCents` inválido (`NaN`) ao finalizar.
 
+### RN-STUDY-007 — Modo livre: marcar "responder depois" libera a próxima questão sem confirmar
+
+- **Tela:** T-02 (tela `exam`, modo `LIVRE`)
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("se o usuário estiver respondendo as questões e ele não souber, tem que possibilitar que ele marque que irá responder depois e possa ir para a próxima")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Questão do modo `LIVRE` ainda não confirmada | Exibe, ao lado de "Confirmar resposta", um botão "Responder depois" que alterna o campo `Answer.review` sem exigir alternativa selecionada | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` (tela `exam`) | confirmada |
+| Questão marcada como "responder depois" (`review===true`) | Libera o botão "Próxima" mesmo sem a resposta confirmada, permitindo seguir para a questão seguinte; o estudante pode voltar depois (botão "Anterior") e respondê-la normalmente | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | confirmada |
+| Resposta confirmada (`confirmed:true`) | Zera `review`, já que a resposta deixou de estar pendente | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | confirmada |
+| Cálculo de resultado (`result`) | Não muda: uma resposta `LIVRE` não confirmada continua contando como "em branco", com ou sem `review` marcado — `review` é só um marcador de navegação na UI, igual ao já usado em `SIMULADO`/`DEMO` | `packages/domain/src/index.ts:result` | confirmada |
+
+- **Caso não previsto:** nenhum — o campo `Answer.review` já existia no schema (usado por `SIMULADO`/`DEMO`); nenhuma mudança de contrato, domínio ou API foi necessária.
+- **Motivo da regra:** hoje só os modos `SIMULADO`/`DEMO` permitem pular uma questão sem respondê-la; no modo `LIVRE` o estudante ficava bloqueado até selecionar e confirmar uma alternativa. A regra remove esse bloqueio quando o estudante explicitamente sinaliza que não sabe a resposta agora.
+
+### RN-STUDY-008 — Modo livre reinicia automaticamente ao esgotar o banco, sem precisar finalizar
+
+- **Tela:** T-02 (tela `exam`, modo `LIVRE`)
+- **Status:** confirmada
+- **Origem:** pedido explícito do usuário ("para as respostas aleatórias, não é preciso finalizar sessão, como ela é aleatória, quando ele responder todas, inicia aleatoriamente a responder novamente")
+
+| Condição | Resultado | Fonte | Status |
+| --- | --- | --- | --- |
+| Tentativa `LIVRE` ativa tem todas as suas `questionIds` com resposta confirmada (`confirmed===true`) | Finaliza automaticamente a tentativa atual (gera e persiste o agregado, como qualquer `finish`) e, na sequência, inicia uma nova tentativa `LIVRE` (novo sorteio aleatório de todo o banco publicado), permanecendo na tela de questão (sem passar pela tela de resultado) | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` (tela `exam`) | confirmada |
+| Estudante quer parar antes de esgotar o banco | Continua podendo finalizar manualmente a qualquer momento pelo botão "Finalizar" (com confirmação), que não foi removido | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | confirmada |
+| Questão marcada "responder depois" (RN-STUDY-007) nunca confirmada | Impede o reinício automático, já que nem todas as questões da tentativa estão confirmadas — o estudante precisa voltar e confirmá-la (ou finalizar manualmente) | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | confirmada |
+
+- **Caso não previsto:** nenhum — reaproveita os eventos `finish`/`start` e as funções `finishWithScore`/`startAttempt` já existentes e testados; nenhuma mudança de domínio, contrato ou API.
+- **Motivo da regra:** o modo `LIVRE` sorteia todo o banco publicado sem repetição (RN-STUDY-002); ao esgotá-lo, forçar o estudante a clicar em "Finalizar" para só então poder recomeçar era um atrito desnecessário, já que o modo livre não tem nota/correção final que exija confirmação explícita (diferente de `SIMULADO`/`DEMO`).
+
 ### RN-CONTEST-001 — Edição de regras de um concurso existente pelo administrador
 
 - **Tela:** T-07
@@ -488,6 +519,8 @@ Demais telas (histórico, importação, pacotes, exame) ainda não documentadas 
 | RN-STUDY-004 | `apps/web/app/page.tsx` (tela `result`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-STUDY-005 | `apps/web/app/page.tsx` (tela `profile`), `apps/mobile/app/index.tsx` (tela `profile`) | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-STUDY-006 | `packages/domain/src/index.ts:finishWithScore,progress`, `apps/api/src/sync.ts:processEvent` | `packages/domain/src/domain.test.ts` ("finalizar anexa pontuação e esvazia respostas detalhadas"); `apps/web/e2e` (fluxo completo de estudo/resultado/histórico, cobre indiretamente) | 2026-12-23 |
+| RN-STUDY-007 | `apps/web/app/page.tsx` (tela `exam`), `apps/mobile/app/index.tsx` (tela `exam`) | `tests/web.spec.ts` ("estudo livre permite marcar responder depois e seguir sem confirmar") | 2026-12-23 |
+| RN-STUDY-008 | `apps/web/app/page.tsx` (tela `exam`), `apps/mobile/app/index.tsx` (tela `exam`) | `tests/web.spec.ts` ("estudo livre reinicia automaticamente ao esgotar o banco, sem precisar finalizar") | 2026-12-23 |
 | RN-CONTEST-001 | `apps/api/src/admin.ts` (`POST /admin/contests`), `apps/web/app/admin/page.tsx` (aba "Concursos") | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-CONTEST-002 | idem | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
 | RN-CONTEST-003 | `apps/web/app/page.tsx`, `apps/mobile/app/index.tsx` | sem teste automatizado dedicado (dívida registrada em `docs/Progresso.md`) | — |
@@ -530,3 +563,5 @@ Nenhum conflito identificado nesta tarefa entre código e regra de negócio docu
 | 2026-12-23 | RN-AUTH-005 | alterada (acrescentadas condições de seleção/ação em lote) | Pedido explícito do usuário: "possibilitar inativar ou excluir em lotes (marcando uma a uma ou marcando todas)" — seleção por checkbox (linha a linha ou todas da página atual) na aba "Banco de questões", com botões para aplicar em lote a alternância de status e a exclusão definitiva; reaproveita as rotas já existentes (`POST /admin/questions/:id/status`, `DELETE /admin/questions/:id`) chamadas em sequência pelo cliente, mesmo precedente já usado para tentativas de usuário — nenhuma rota nova no servidor | `.claude/plans/PamellaApp-2026-12-23-10-38-acoes-em-lote-questoes.md` |
 | 2026-12-23 | RN-AUTH-005 | corrigida (mecanismo de aplicação em lote, sem mudança de comportamento visível pretendido) | Bug relatado pelo usuário em produção: "Rate limit exceeded, retry in 26 seconds" ao excluir em lote, seguido de confirmação de que a exclusão não tinha efeito real no banco (total de questões por matéria inalterado após "excluir todas"). Causa raiz: o loop client-side da entrada anterior gerava uma requisição HTTP por id selecionado; `@fastify/rate-limit` (`apps/api/src/app.ts`, `max:120`/minuto por IP, global) interrompia o loop no meio (ou quase de imediato, se o limite já estivesse parcialmente consumido por outra navegação no painel), deixando a maior parte — ou a totalidade — das questões selecionadas **não excluídas/não alteradas**, sem indicar claramente ao admin quantas de fato foram processadas. Substituído por duas rotas novas que processam todos os ids numa única requisição/transação no servidor (`POST /admin/questions/bulk-status`, `POST /admin/questions/bulk-delete`) — elimina o problema na raiz (1 requisição em vez de N) em vez de paliativos como aumentar o limite global ou adicionar atraso artificial entre chamadas | `.claude/plans/PamellaApp-2026-12-23-10-49-corrigir-rate-limit-acoes-em-lote.md` |
 | 2026-12-23 | RN-AUTH-005 | alterada (acrescentada condição de aviso de pacote desatualizado) | Pedido explícito do usuário: "pode alterar para que quando o administrador fizer inclusões ou exclusões, que reflita no site". Perguntado se queria automatizar a geração de pacote (toda mudança ou só inclusão/exclusão) e se o botão manual deveria ser removido; usuário respondeu "pode manter como está, apenas preciso de algo que lembre o administrador, que deve gerar um novo pacote, sempre que algo for alterado" — **decisão final: geração continua manual**, só foi adicionado um aviso visual (aba "Pacotes" e indicador no menu) quando há mudança pendente de publicar | `.claude/plans/PamellaApp-2026-12-23-11-02-aviso-pacote-desatualizado.md` |
+| 2026-12-23 | RN-STUDY-007 | criada | Pedido explícito do usuário: "se o usuário estiver respondendo as questões e ele não souber, tem que possibilitar que ele marque que irá responder depois e possa ir para a próxima" — botão "Responder depois" no modo `LIVRE` (reaproveita o campo `Answer.review` já existente), liberando o botão "Próxima" sem exigir confirmação | `.claude/plans/PamellaApp-2026-12-23-21-07-responder-depois-estudo-livre.md` |
+| 2026-12-23 | RN-STUDY-008 | criada | Pedido explícito do usuário, na sequência do anterior: "para as respostas aleatórias, não é preciso finalizar sessão, como ela é aleatória, quando ele responder todas, inicia aleatoriamente a responder novamente" — ao confirmar todas as questões da tentativa `LIVRE` ativa, finaliza e inicia automaticamente uma nova tentativa `LIVRE`, sem exigir clique manual em "Finalizar" | `.claude/plans/PamellaApp-2026-12-23-21-07-responder-depois-estudo-livre.md` |
